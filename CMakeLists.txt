@@ -6503,6 +6503,12 @@ target_include_directories(test_item_rarity PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/
 # reach rule itself is header only (world/corpse_reach.h). No libraries. Registered through AOC_TEST_TARGETS above.
 add_executable(test_sport_fishing_call_sites src/tests/test_sport_fishing_call_sites.cpp)
 target_compile_definitions(test_sport_fishing_call_sites PRIVATE AOC_REPO_ROOT="${CMAKE_CURRENT_SOURCE_DIR}")
+# Configurable extra sport fishing population areas (bounds, open-ocean and min-depth filtering). Zero-data standalone test.
+add_executable(test_sport_fishing_extra_areas src/tests/test_sport_fishing_extra_areas.cpp)
+target_include_directories(test_sport_fishing_extra_areas PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_compile_definitions(test_sport_fishing_extra_areas PRIVATE AOC_REPO_ROOT="${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(test_sport_fishing_extra_areas PRIVATE aoc_fishing aoc_emit_codecs nlohmann_json::nlohmann_json)
+add_test(NAME test_sport_fishing_extra_areas COMMAND test_sport_fishing_extra_areas)
 add_executable(test_corpse_reach src/tests/test_corpse_reach.cpp)
 target_include_directories(test_corpse_reach PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
@@ -8125,6 +8131,7 @@ set(_aoc_standalone_candidates
     test_money_tag
     test_relevancy_tiers
     test_tick_profile
+    test_sport_fishing_extra_areas
     link_check_aoc_module_migrations
     link_check_aoc_postgres_connection
     link_check_aoc_client_mod

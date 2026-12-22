@@ -227,6 +227,31 @@ std::optional<WaterHit> WaterVolumes::surface_at(double x, double y, double feet
     return surface_among(nearby, x, y, feet_z, window, ground);
 }
 
+std::optional<WaterHit> WaterVolumes::topmost_surface_at(double x, double y, WaterBox::Kind kind,
+                                                         const WaterGroundAt* ground) const {
+    if (!std::isfinite(x) || !std::isfinite(y) || kind == WaterBox::Kind::Anti) return std::nullopt;
+    std::vector<uint32_t> nearby;
+    candidates(x, y, x, y, nearby);
+    std::optional<WaterHit> best;
+    std::optional<std::optional<double>> ground_here;   // asked once, the first time it matters
+    for (const auto i : nearby) {
+        const auto& b = boxes_[i];
+        if (b.kind != kind || !b.covers(x, y)) continue;
+        const auto top = b.top_at(x, y);
+        if (!top) continue;
+        if (best && *top <= best->surface_z) continue;
+        bool anti = false;
+        for (const auto a : anti_) anti = anti || boxes_[a].contains(x, y, *top);
+        if (anti) continue;
+        if (ground && *ground) {
+            if (!ground_here) ground_here = (*ground)(x, y);
+            if (*ground_here && **ground_here >= *top) continue;   // the ground stands at or over the surface
+        }
+        best = WaterHit{0.0, x, y, *top, &b};
+    }
+    return best;
+}
+
 bool WaterVolumes::open_ocean_at(double x, double y, double z, const WaterWindow& window,
                                  const WaterGroundAt* ground) const {
     if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||

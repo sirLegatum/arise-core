@@ -21,6 +21,15 @@ std::array<double, 3> keep_fish_in_water(const aoc::world::WaterVolumes* water_v
                                                     max_dive_depth_cm);
 }
 
+/// Terrain + node-platform floor callback for sport-fishing ground water/depth validation when terrain is loaded.
+std::optional<aoc::world::WaterGroundAt> sport_water_ground(const aoc::world::TerrainHeights& terrain,
+                                                            const aoc::world::NodePlatforms& platforms) {
+    if (terrain.empty()) return std::nullopt;
+    return aoc::world::WaterGroundAt([&terrain, &platforms](double x, double y) -> std::optional<double> {
+        return aoc::world::water_floor_at(terrain, &platforms, x, y);
+    });
+}
+
 }  // namespace
 
 const aoc::world::fishing::SportFishingCatalog* GameServer::sport_catalog() {
@@ -67,9 +76,9 @@ const aoc::world::fishing::SportFishingSettings& GameServer::sport_settings() {
     }
     for (const auto& warning : warnings) spdlog::warn("[SportFishing] {}: {}", path.string(), warning);
     const auto& s = *sport_settings_;
-    spdlog::info("[SportFishing] Switches{}: enabled {}, salt {}, fresh {}, chum {}, ticks {}, root motion {}, "
+    spdlog::info("[SportFishing] Switches{}: enabled {}, salt {}, fresh {}, extra areas {}, chum {}, ticks {}, root motion {}, "
                  "execute {} ({:.3f}, {} turns), escape at {}, keep lure {}, crate roll {}", missing ? " (no file: defaults)" : "",
-                 s.enabled, s.saltwater, s.freshwater, s.require_chum, s.tick_source, s.root_motion, s.execute,
+                 s.enabled, s.saltwater, s.freshwater, s.extra_population_areas.size(), s.require_chum, s.tick_source, s.root_motion, s.execute,
                  s.execute_threshold, s.execute_after_turns, s.escape_strain_limit, s.keep_lure, s.crate_roll);
     sport_grounds_built_ = false;   // a water switched on or off changes the grounds
     return *sport_settings_;
@@ -105,43 +114,118 @@ void GameServer::sport_build_grounds() {
     const auto& settings = sport_settings();
     const double now = sport_now();
     const auto* water = water_volumes();
+    std::vector<std::string> skipped_extra_names;
+    const auto areas = sf::sport_effective_areas(*catalog, settings, &skipped_extra_names);
+    for (const auto& name : skipped_extra_names) {
+        spdlog::warn("[SportFishing] extra_population_areas entry \"{}\" collides with a catalog population area; skipped",
+                     name);
+    }
+    const auto water_ground = sport_water_ground(terrain(), node_platforms());
+    const auto* ground_ptr = water_ground ? &*water_ground : nullptr;
     std::vector<sf::SportGround> built;
-    if (settings.inferred_grounds && !catalog->areas().empty()) {
-        // Keep existing live grounds belonging to still-enabled population areas so config reloads do not drop chum.
-        std::vector<int> kept_per_area(catalog->areas().size(), 0);
-        for (const auto& old : sport_grounds_) {
-            if (old.definition.set == "gm" || old.area_index >= catalog->areas().size()) continue;
-            const auto& area = catalog->areas()[old.area_index];
-            if (area.water == sf::SportWater::Salt ? !settings.saltwater : !settings.freshwater) continue;
-            if (kept_per_area[old.area_index] >= area.max_spawns) continue;
-            built.push_back(old);
-            ++kept_per_area[old.area_index];
+    if (!settings.inferred_grounds || catalog->areas().empty()) {
+        size_t index = 0;
+        for (const auto& definition : catalog->grounds()) {
+            ++index;
+            if (definition.water == sf::SportWater::Salt ? !settings.saltwater : !settings.freshwater) continue;
+            if (!definition.observed && !settings.inferred_grounds) continue;
+            sf::SportGround g;
+            g.definition = definition;
+            g.area_respawn_s = definition.water == sf::SportWater::Fresh ? 150.0 : 300.0;
+            const auto salt = (static_cast<uint64_t>(index) << 48) ^
+                              static_cast<uint64_t>(std::llround(definition.center[0])) ^
+                              (static_cast<uint64_t>(std::llround(definition.center[1])) << 20);
+            g.tracking_guid = sf::sport_ground_guid(definition.tracking_guid, salt);
+            for (const auto& old : sport_grounds_) {
+                if (old.tracking_guid == g.tracking_guid) {
+                    g.chummed_until = old.chummed_until;
+                    g.retired_at = old.retired_at;
+                    g.chummed_by = old.chummed_by;
+                    g.hooked = old.hooked;
+                    break;
+                }
+            }
+            built.push_back(std::move(g));
         }
-        for (size_t ai = 0; ai < catalog->areas().size(); ++ai) {
-            const auto& area = catalog->areas()[ai];
+    }
+    if (!areas.empty()) {
+        // Keep existing live grounds belonging to still-enabled population areas so config reloads do not drop chum.
+        std::vector<int> kept_per_area(areas.size(), 0);
+        for (const auto& old : sport_grounds_) {
+            if (old.definition.set == "gm" || old.definition.observed || old.area_index == SIZE_MAX) continue;
+            size_t matched = SIZE_MAX;
+            double matched_z = old.definition.center[2];
+            for (size_t ai = 0; ai < areas.size(); ++ai) {
+                const auto& area = areas[ai];
+                if (area.name != old.definition.set || area.water != old.definition.water) continue;
+                if (area.water == sf::SportWater::Salt ? !settings.saltwater : !settings.freshwater) continue;
+                if (kept_per_area[ai] >= area.max_spawns) continue;
+                if (!sf::sport_point_in_area(area, old.definition.center)) continue;
+                const bool is_bounds = area.circles.empty() && area.bounds.has_value();
+                const bool use_surface_offset = is_bounds && !area.bounds->z.has_value();
+                const double ref_z = (is_bounds && area.bounds->z) ? *area.bounds->z : old.definition.center[2];
+                double valid_z = ref_z;
+                if (!sf::sport_water_point_valid(water, area.water, old.definition.center[0], old.definition.center[1],
+                                                 ref_z, valid_z, ground_ptr, area.min_depth_cm,
+                                                 area.require_open_ocean, use_surface_offset))
+                    continue;
+                matched = ai;
+                matched_z = valid_z;
+                break;
+            }
+            if (matched == SIZE_MAX) continue;
+            const auto& matched_area = areas[matched];
+            auto kept = old;
+            kept.area_index = matched;
+            kept.area_respawn_s = matched_area.respawn_s;
+            kept.definition.center[2] = matched_z;
+            if (matched_area.circles.empty()) {
+                kept.circle_index = SIZE_MAX;
+            } else {
+                const bool use_grid = sf::sport_bounds_use_grid(matched_area);
+                const double pad = use_grid ? matched_area.partition_length_cm * 0.75 : 0.0;
+                const auto fits_circle = [&](size_t ci) {
+                    if (ci >= matched_area.circles.size()) return false;
+                    const auto& c = matched_area.circles[ci];
+                    return c.weight > 0 && sf::sport_distance_2d(c.center, kept.definition.center) <= c.extent_cm + pad;
+                };
+                if (!fits_circle(kept.circle_index)) {
+                    kept.circle_index = SIZE_MAX;
+                    for (size_t ci = 0; ci < matched_area.circles.size(); ++ci) {
+                        if (fits_circle(ci)) {
+                            kept.circle_index = ci;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (sf::sport_bounds_use_grid(matched_area)) {
+                const auto bbox_min = sf::sport_area_bbox_min(matched_area);
+                std::tie(kept.cell_x, kept.cell_y) = sf::sport_partition_cell(
+                    kept.definition.center[0], kept.definition.center[1], bbox_min, matched_area.partition_length_cm);
+                kept.has_cell = true;
+            } else {
+                kept.has_cell = false;
+                kept.cell_x = 0;
+                kept.cell_y = 0;
+            }
+            built.push_back(std::move(kept));
+            ++kept_per_area[matched];
+        }
+        for (size_t ai = 0; ai < areas.size(); ++ai) {
+            const auto& area = areas[ai];
             if (area.water == sf::SportWater::Salt ? !settings.saltwater : !settings.freshwater) continue;
             const int low = std::max(0, area.min_spawns);
             const int high = std::max(low, area.max_spawns);
             const int target = high > low ? std::uniform_int_distribution<int>(low, high)(sport_dice_) : low;
             const double sep = sf::sport_min_separation_cm(area, settings);
             while (kept_per_area[ai] < target) {
-                auto spawned = sf::sport_spawn_in_area(area, ai, built, now, water, sep, sport_dice_, sport_ground_serial_);
+                auto spawned = sf::sport_spawn_in_area(area, ai, built, now, water, sep, sport_dice_,
+                                                       sport_ground_serial_, ground_ptr);
                 if (!spawned) break;
                 built.push_back(std::move(*spawned));
                 ++kept_per_area[ai];
             }
-        }
-    } else {
-        auto initial = sf::sport_build_initial_grounds(*catalog, settings, water, sport_dice_, sport_ground_serial_);
-        for (auto& ground : initial) {
-            for (const auto& old : sport_grounds_)
-                if (old.tracking_guid == ground.tracking_guid) {
-                    ground.chummed_until = old.chummed_until;
-                    ground.retired_at = old.retired_at;
-                    ground.chummed_by = old.chummed_by;
-                    ground.hooked = old.hooked;
-                }
-            built.push_back(std::move(ground));
         }
     }
     // A GM's grounds after the catalog's, so a catalog ground keeps its index while the switches stay.
@@ -161,8 +245,10 @@ void GameServer::sport_build_grounds() {
         (ground.definition.water == sf::SportWater::Salt ? salt : fresh) += 1;
         observed += ground.definition.observed ? 1 : 0;
     }
-    spdlog::info("[SportFishing] {} fishing grounds: {} saltwater, {} freshwater, {} observed ({} population areas)",
-                 sport_grounds_.size(), salt, fresh, observed, catalog->areas().size());
+    const size_t catalog_areas = settings.inferred_grounds ? catalog->areas().size() : 0;
+    const size_t extra_areas = areas.size() - catalog_areas;
+    spdlog::info("[SportFishing] {} fishing grounds: {} saltwater, {} freshwater, {} observed ({} population areas: {} catalog, {} extra)",
+                 sport_grounds_.size(), salt, fresh, observed, areas.size(), catalog_areas, extra_areas);
     sport_mark_grounds_dirty();
 }
 
@@ -2757,7 +2843,8 @@ void GameServer::tick_sport_fishing() {
     }
 
     // Wake radar/actors as soon as a chummed ground transitions to expired.
-    std::vector<int> live_per_area(catalog->areas().size(), 0);
+    const auto areas = sf::sport_effective_areas(*catalog, settings);
+    std::vector<int> live_per_area(areas.size(), 0);
     bool newly_expired = false;
     for (auto& ground : sport_grounds_) {
         if (ground.expired(now)) {
@@ -2774,20 +2861,22 @@ void GameServer::tick_sport_fishing() {
     // Retail Refill + ForceRespawnNumSpawns: expired or depleted area grounds relocate to a fresh non-overlapping
     // water cell after the area's RespawnTime (300 s salt / 150 s fresh); GM/observed grounds revive in place.
     const auto* water = water_volumes();
+    const auto water_ground = sport_water_ground(terrain(), node_platforms());
+    const auto* ground_ptr = water_ground ? &*water_ground : nullptr;
     for (size_t i = 0; i < sport_grounds_.size(); ++i) {
         auto& ground = sport_grounds_[i];
         if (!ground.expired(now)) continue;
         const double respawn_s = settings.respawn_for(ground.definition.water, ground.area_respawn_s);
-        const bool in_area = ground.area_index < catalog->areas().size();
-        const bool force_refill = in_area && respawn_s > 0.0 && catalog->areas()[ground.area_index].force_respawn > 0 &&
-                                  live_per_area[ground.area_index] <= catalog->areas()[ground.area_index].force_respawn;
+        const bool in_area = ground.area_index < areas.size();
+        const bool force_refill = in_area && respawn_s > 0.0 && areas[ground.area_index].force_respawn > 0 &&
+                                  live_per_area[ground.area_index] <= areas[ground.area_index].force_respawn;
         if (!ground.respawns(now, respawn_s) && !force_refill) continue;
         if (in_area) {
             const size_t ai = ground.area_index;
-            const auto& area = catalog->areas()[ai];
+            const auto& area = areas[ai];
             auto replacement = sf::sport_spawn_in_area(area, ai, sport_grounds_, now, water,
                                                        sf::sport_min_separation_cm(area, settings), sport_dice_,
-                                                       sport_ground_serial_);
+                                                       sport_ground_serial_, ground_ptr);
             if (replacement) {
                 const auto old_guid = ground.tracking_guid;
                 const std::string old_label = sport_ground_label(i);

@@ -107,6 +107,10 @@ public:
     /// under the surface. Of several, the one nearest the feet.
     std::optional<WaterHit> surface_at(double x, double y, double feet_z, const WaterWindow& window,
                                        const WaterGroundAt* ground = nullptr) const;
+    /// Highest valid surface of `kind` at (x, y) outside anti boxes and above `ground` (when given);
+    /// ignores boxes of other kinds (e.g., an underlying Sea tile beneath a coastal Swim lake).
+    std::optional<WaterHit> topmost_surface_at(double x, double y, WaterBox::Kind kind,
+                                               const WaterGroundAt* ground = nullptr) const;
     /// Whether (x, y, z) lies in open ocean: inside an ownerless sea box (`Kind::Sea && !inland_body`) whose top
     /// face falls within `window` of `z` — i.e., `z - window.below_cm <= top <= z + window.above_cm`, so
     /// `window.below_cm` caps how far above the sea surface `z` may be and `window.above_cm` caps how deep below

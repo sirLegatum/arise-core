@@ -368,6 +368,25 @@ int main() {
     pin(has(fishing_lvl, "it == state.leveling_experience.end() ? 0"),
         "sport_fishing_level: 0-XP character resolves through level_for(0) (level 1)");
 
+    // Configurable extra_population_areas: effective areas and terrain floor validation wired into both ground build and tick refill.
+    const auto water_ground_fn = between(sport, "std::optional<aoc::world::WaterGroundAt> sport_water_ground(", "\n}\n");
+    pin(has(water_ground_fn, "if (terrain.empty()) return std::nullopt;") &&
+            has(water_ground_fn, "aoc::world::water_floor_at(terrain, &platforms, x, y)"),
+        "sport_water_ground: delegates floor queries to aoc::world::water_floor_at when terrain is loaded");
+    const auto build_grounds = between(sport, "void GameServer::sport_build_grounds(", "\n}\n");
+    pin(has(build_grounds, "sf::sport_effective_areas(*catalog, settings, &skipped_extra_names)") &&
+            has(build_grounds, "if (!settings.inferred_grounds || catalog->areas().empty())") &&
+            has(build_grounds, "sport_water_ground(terrain(), node_platforms())") &&
+            has(build_grounds, "sf::sport_point_in_area(area, old.definition.center)") &&
+            has(build_grounds, "sf::sport_water_point_valid(") &&
+            has(build_grounds, "sport_ground_serial_, ground_ptr)"),
+        "sport_build_grounds: uses sport_effective_areas, empty-catalog fallback, water_floor_at ground callback, and hot-reload validation");
+    const auto tick_refill = between(sport, "void GameServer::tick_sport_fishing(", "// The sessions.");
+    pin(has(tick_refill, "sf::sport_effective_areas(*catalog, settings)") &&
+            has(tick_refill, "sport_water_ground(terrain(), node_platforms())") &&
+            has(tick_refill, "sport_ground_serial_, ground_ptr)"),
+        "tick_sport_fishing: relocates expired/depleted grounds across sport_effective_areas with water_floor_at ground callback");
+
     if (failures) {
         std::cerr << "test_sport_fishing_call_sites: " << failures << " pin(s) failed\n";
         return 1;

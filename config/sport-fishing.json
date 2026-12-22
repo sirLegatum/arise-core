@@ -4,6 +4,7 @@
   "saltwater": true,
   "freshwater": true,
   "inferred_grounds": true,
+  "extra_population_areas": [],
   "grant_records_to_load": true,
   "counters_known": true,
   "require_chum": true,

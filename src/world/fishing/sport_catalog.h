@@ -190,6 +190,15 @@ struct SportAreaCircle {
     int max_spawns = -1;         // <= 0: unlimited (retail uses -1 and -4)
 };
 
+/// Optional axis-aligned 2D rectangular spawn bounds (world cm), for config-defined areas.
+struct SportAreaBounds {
+    double min_x = 0.0;
+    double max_x = 0.0;
+    double min_y = 0.0;
+    double max_y = 0.0;
+    std::optional<double> z;  // omitted: sea_surface_z + 100 (Salt) or water surface (Fresh)
+};
+
 /// One placed CacheDB FPopulationSetRecordBase -> FPopulationAreaRecordBase (t361/t234/t228/t230).
 struct SportPopulationArea {
     std::string name;            // e.g. Deep_Sea_Fishing_TUR_West, Sport_Fishing_Fresh_Water_Riverlands
@@ -203,6 +212,10 @@ struct SportPopulationArea {
     double partition_length_cm = 0.0;
     double respawn_s = 300.0;    // FPopulationInstanceRecordBase::RespawnTime (300 s salt, 150 s fresh)
     std::vector<SportAreaCircle> circles;
+    std::optional<SportAreaBounds> bounds;
+    double min_depth_cm = 0.0;        // > 0 requires terrain floor at least min_depth_cm below surface when loaded
+    bool require_open_ocean = false;  // when true for Salt, validates via WaterVolumes::open_ocean_at(...)
+    bool has_geometry() const { return !circles.empty() || bounds.has_value(); }
 };
 
 struct SportCallout {
