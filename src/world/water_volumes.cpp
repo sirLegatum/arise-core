@@ -160,6 +160,26 @@ size_t WaterVolumes::count(WaterBox::Kind kind) const {
     return static_cast<size_t>(std::count_if(boxes_.begin(), boxes_.end(), [&](const WaterBox& b) { return b.kind == kind; }));
 }
 
+std::optional<WaterBounds2D> WaterVolumes::open_ocean_bounds() const {
+    double min_x = std::numeric_limits<double>::infinity();
+    double max_x = -std::numeric_limits<double>::infinity();
+    double min_y = std::numeric_limits<double>::infinity();
+    double max_y = -std::numeric_limits<double>::infinity();
+    bool found = false;
+    for (const auto& b : boxes_) {
+        if (b.kind != WaterBox::Kind::Sea || b.inland_body) continue;
+        if (!std::isfinite(b.min_x) || !std::isfinite(b.max_x) || !std::isfinite(b.min_y) || !std::isfinite(b.max_y))
+            continue;
+        min_x = std::min(min_x, b.min_x);
+        max_x = std::max(max_x, b.max_x);
+        min_y = std::min(min_y, b.min_y);
+        max_y = std::max(max_y, b.max_y);
+        found = true;
+    }
+    if (!found) return std::nullopt;
+    return WaterBounds2D{min_x, max_x, min_y, max_y};
+}
+
 void WaterVolumes::index() {
     for (uint32_t i = 0; i < boxes_.size(); ++i) {
         const auto& b = boxes_[i];
@@ -225,6 +245,31 @@ std::optional<WaterHit> WaterVolumes::surface_at(double x, double y, double feet
     std::vector<uint32_t> nearby;
     candidates(x, y, x, y, nearby);
     return surface_among(nearby, x, y, feet_z, window, ground);
+}
+
+std::optional<WaterHit> WaterVolumes::topmost_surface_at(double x, double y, WaterBox::Kind kind,
+                                                         const WaterGroundAt* ground) const {
+    if (!std::isfinite(x) || !std::isfinite(y) || kind == WaterBox::Kind::Anti) return std::nullopt;
+    std::vector<uint32_t> nearby;
+    candidates(x, y, x, y, nearby);
+    std::optional<WaterHit> best;
+    std::optional<std::optional<double>> ground_here;   // asked once, the first time it matters
+    for (const auto i : nearby) {
+        const auto& b = boxes_[i];
+        if (b.kind != kind || !b.covers(x, y)) continue;
+        const auto top = b.top_at(x, y);
+        if (!top) continue;
+        if (best && *top <= best->surface_z) continue;
+        bool anti = false;
+        for (const auto a : anti_) anti = anti || boxes_[a].contains(x, y, *top);
+        if (anti) continue;
+        if (ground && *ground) {
+            if (!ground_here) ground_here = (*ground)(x, y);
+            if (*ground_here && **ground_here >= *top) continue;   // the ground stands at or over the surface
+        }
+        best = WaterHit{0.0, x, y, *top, &b};
+    }
+    return best;
 }
 
 bool WaterVolumes::open_ocean_at(double x, double y, double z, const WaterWindow& window,

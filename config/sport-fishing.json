@@ -4,6 +4,50 @@
   "saltwater": true,
   "freshwater": true,
   "inferred_grounds": true,
+  "extra_population_areas": [
+    {
+      "name": "Deep_Sea_Fishing_South_Ocean",
+      "enabled": true,
+      "water": "Salt",
+      "bounds": {
+        "min_x": "node:Jundark South",
+        "max_x": "node:Sandsquall Eastern",
+        "min_y": {"anchor": "node:Jundark South", "offset_cm": -100000},
+        "max_y": "sea_max_y"
+      },
+      "min_spawns": 12,
+      "max_spawns": 16,
+      "force_respawn": 4,
+      "prevent_overlap": true,
+      "partition_length_cm": 30000,
+      "respawn_s": 300,
+      "min_depth_cm": 500,
+      "min_shore_distance_cm": 60000,
+      "min_edge_distance_cm": 60000,
+      "require_open_ocean": true
+    },
+    {
+      "name": "Deep_Sea_Fishing_East_Desert_Ocean",
+      "enabled": true,
+      "water": "Salt",
+      "bounds": {
+        "min_x": {"anchor": "node:Sandsquall Eastern", "offset_cm": -150000},
+        "max_x": "sea_max_x",
+        "min_y": "node:Miraleth",
+        "max_y": "sea_max_y"
+      },
+      "min_spawns": 10,
+      "max_spawns": 14,
+      "force_respawn": 3,
+      "prevent_overlap": true,
+      "partition_length_cm": 30000,
+      "respawn_s": 300,
+      "min_depth_cm": 500,
+      "min_shore_distance_cm": 50000,
+      "min_edge_distance_cm": 50000,
+      "require_open_ocean": true
+    }
+  ],
   "grant_records_to_load": true,
   "counters_known": true,
   "require_chum": true,

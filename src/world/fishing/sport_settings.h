@@ -7,16 +7,414 @@
 #include "world/fishing/sport_catalog.h"
 #include <algorithm>
 #include <array>
+#include <cctype>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
-#include <initializer_list>
 #include <fstream>
+#include <initializer_list>
+#include <limits>
 #include <map>
+#include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <nlohmann/json.hpp>
 
 namespace aoc::world::fishing {
+
+namespace detail {
+
+inline bool is_blank_text(std::string_view text) {
+    return std::all_of(text.begin(), text.end(), [](unsigned char ch) { return std::isspace(ch) != 0; });
+}
+
+inline void push_warning(std::vector<std::string>* warnings, std::string message) {
+    if (warnings) warnings->push_back(std::move(message));
+}
+
+inline bool read_finite_double(const nlohmann::json& value, double& out) {
+    if (!value.is_number()) return false;
+    const double x = value.get<double>();
+    if (!std::isfinite(x)) return false;
+    out = x;
+    return true;
+}
+
+inline bool read_whole_int(const nlohmann::json& value, int& out) {
+    if (!value.is_number_integer()) return false;
+    if (value.is_number_unsigned()) {
+        const uint64_t u = value.get<uint64_t>();
+        if (u > static_cast<uint64_t>(std::numeric_limits<int>::max())) return false;
+        out = static_cast<int>(u);
+        return true;
+    }
+    const int64_t n = value.get<int64_t>();
+    if (n < std::numeric_limits<int>::min() || n > std::numeric_limits<int>::max()) return false;
+    out = static_cast<int>(n);
+    return true;
+}
+
+/// Validates a dynamic bounds anchor ("sea_min_x"/"sea_max_x" for X, "sea_min_y"/"sea_max_y" for Y, or "node:<name>").
+inline bool is_valid_bound_anchor(std::string_view anchor, bool is_x) {
+    if (is_x && (anchor == "sea_min_x" || anchor == "sea_max_x")) return true;
+    if (!is_x && (anchor == "sea_min_y" || anchor == "sea_max_y")) return true;
+    constexpr std::string_view kNodePrefix = "node:";
+    return anchor.size() > kNodePrefix.size() && anchor.compare(0, kNodePrefix.size(), kNodePrefix) == 0 &&
+           !is_blank_text(anchor.substr(kNodePrefix.size()));
+}
+
+/// Parses one bounds edge (finite world cm, anchor string, or `{anchor, offset_cm}` object).
+inline bool parse_bound_edge(const nlohmann::json& bounds_obj, const std::string& prefix, const char* key, bool is_x,
+                             double& static_val, std::optional<SportAreaBoundEdge>& spec,
+                             std::vector<std::string>* warnings) {
+    const auto edge_it = bounds_obj.find(key);
+    if (edge_it == bounds_obj.end()) {
+        push_warning(warnings, prefix + ".bounds." + key + " is missing; skipped");
+        return false;
+    }
+    if (edge_it->is_number()) {
+        if (!read_finite_double(*edge_it, static_val)) {
+            push_warning(warnings, prefix + ".bounds." + key + " must be a finite number; skipped");
+            return false;
+        }
+        spec.reset();
+        return true;
+    }
+    if (edge_it->is_string()) {
+        const auto& anchor = edge_it->get_ref<const std::string&>();
+        if (!is_valid_bound_anchor(anchor, is_x)) {
+            push_warning(warnings, prefix + ".bounds." + key + " has invalid anchor \"" + anchor + "\"; skipped");
+            return false;
+        }
+        static_val = 0.0;
+        spec = SportAreaBoundEdge{0.0, anchor};
+        return true;
+    }
+    if (edge_it->is_object()) {
+        const auto anchor_it = edge_it->find("anchor");
+        if (anchor_it == edge_it->end() || !anchor_it->is_string() ||
+            !is_valid_bound_anchor(anchor_it->get_ref<const std::string&>(), is_x)) {
+            push_warning(warnings, prefix + ".bounds." + key + ".anchor is missing or invalid; skipped");
+            return false;
+        }
+        double offset = 0.0;
+        if (const auto off_it = edge_it->find("offset_cm"); off_it != edge_it->end() && !off_it->is_null()) {
+            if (!read_finite_double(*off_it, offset)) {
+                push_warning(warnings, prefix + ".bounds." + key + ".offset_cm must be a finite number; skipped");
+                return false;
+            }
+        }
+        static_val = 0.0;
+        spec = SportAreaBoundEdge{offset, anchor_it->get<std::string>()};
+        return true;
+    }
+    push_warning(warnings, prefix + ".bounds." + key +
+                               " must be a finite number, anchor string, or {anchor, offset_cm}; skipped");
+    return false;
+}
+
+/// Parses and validates a rectangular `bounds` object for an `extra_population_areas` entry.
+inline bool parse_area_bounds(const nlohmann::json& bounds_val, const std::string& prefix,
+                              std::optional<SportAreaBounds>& out, std::vector<std::string>* warnings) {
+    if (!bounds_val.is_object()) {
+        push_warning(warnings, prefix + ".bounds is not an object; skipped");
+        return false;
+    }
+    SportAreaBounds b;
+    if (!parse_bound_edge(bounds_val, prefix, "min_x", true, b.min_x, b.min_x_spec, warnings) ||
+        !parse_bound_edge(bounds_val, prefix, "max_x", true, b.max_x, b.max_x_spec, warnings) ||
+        !parse_bound_edge(bounds_val, prefix, "min_y", false, b.min_y, b.min_y_spec, warnings) ||
+        !parse_bound_edge(bounds_val, prefix, "max_y", false, b.max_y, b.max_y_spec, warnings)) {
+        return false;
+    }
+    const bool static_x = !b.min_x_spec && !b.max_x_spec;
+    const bool static_y = !b.min_y_spec && !b.max_y_spec;
+    if ((static_x && (!(b.min_x < b.max_x) || !std::isfinite(b.max_x - b.min_x))) ||
+        (static_y && (!(b.min_y < b.max_y) || !std::isfinite(b.max_y - b.min_y)))) {
+        push_warning(warnings, prefix + ".bounds requires finite min_x < max_x and min_y < max_y with finite span; skipped");
+        return false;
+    }
+    if (const auto z_it = bounds_val.find("z"); z_it != bounds_val.end() && !z_it->is_null()) {
+        double z = 0.0;
+        if (!read_finite_double(*z_it, z)) {
+            push_warning(warnings, prefix + ".bounds.z is not a finite number; skipped");
+            return false;
+        }
+        b.z = z;
+    }
+    out = std::move(b);
+    return true;
+}
+
+/// Parses and validates a non-empty `circles` array for an `extra_population_areas` entry.
+inline bool parse_area_circles(const nlohmann::json& circles_val, const std::string& prefix,
+                               std::vector<SportAreaCircle>& out, std::vector<std::string>* warnings) {
+    if (!circles_val.is_array() || circles_val.empty()) {
+        push_warning(warnings, prefix + ".circles must be a non-empty array; skipped");
+        return false;
+    }
+    for (size_t ci = 0; ci < circles_val.size(); ++ci) {
+        const auto& crow = circles_val[ci];
+        const std::string cprefix = prefix + ".circles[" + std::to_string(ci) + "]";
+        if (!crow.is_object()) {
+            push_warning(warnings, cprefix + " is not an object; area skipped");
+            return false;
+        }
+        const auto center_it = crow.find("center");
+        if (center_it == crow.end() || !center_it->is_array() || center_it->size() != 3) {
+            push_warning(warnings, cprefix + ".center must be [x, y, z]; area skipped");
+            return false;
+        }
+        SportAreaCircle sc;
+        if (!read_finite_double((*center_it)[0], sc.center[0]) ||
+            !read_finite_double((*center_it)[1], sc.center[1]) ||
+            !read_finite_double((*center_it)[2], sc.center[2])) {
+            push_warning(warnings, cprefix + ".center components must be finite numbers; area skipped");
+            return false;
+        }
+        const auto ext_it = crow.find("extent_cm");
+        if (ext_it == crow.end() || !read_finite_double(*ext_it, sc.extent_cm) || !(sc.extent_cm > 0.0)) {
+            push_warning(warnings, cprefix + ".extent_cm must be a finite number > 0; area skipped");
+            return false;
+        }
+        if (const auto w_it = crow.find("weight"); w_it != crow.end()) {
+            if (!read_whole_int(*w_it, sc.weight) || sc.weight <= 0) {
+                push_warning(warnings, cprefix + ".weight must be a positive whole number; area skipped");
+                return false;
+            }
+        }
+        if (const auto ms_it = crow.find("max_spawns"); ms_it != crow.end()) {
+            if (!read_whole_int(*ms_it, sc.max_spawns)) {
+                push_warning(warnings, cprefix + ".max_spawns must be a whole number; area skipped");
+                return false;
+            }
+        }
+        out.push_back(sc);
+    }
+    return !out.empty();
+}
+
+/// Parses and validates `min_spawns` / `max_spawns` for an `extra_population_areas` entry.
+inline bool parse_area_spawn_counts(const nlohmann::json& row, const std::string& prefix,
+                                    SportPopulationArea& area, std::vector<std::string>* warnings) {
+    const auto max_it = row.find("max_spawns");
+    const auto min_it = row.find("min_spawns");
+    int max_spawns = 0;
+    bool has_max = false;
+    if (max_it != row.end()) {
+        if (!read_whole_int(*max_it, max_spawns) || max_spawns < 1) {
+            push_warning(warnings, prefix + ".max_spawns must be a whole number >= 1; skipped");
+            return false;
+        }
+        has_max = true;
+    }
+    int min_spawns = 0;
+    bool has_valid_min = false;
+    if (min_it != row.end()) {
+        if (read_whole_int(*min_it, min_spawns)) {
+            has_valid_min = true;
+        } else if (has_max) {
+            push_warning(warnings, prefix + ".min_spawns is not a whole number; defaulting to max_spawns");
+        }
+    }
+    if (!has_max) {
+        if (has_valid_min && min_spawns >= 1) {
+            max_spawns = min_spawns;
+        } else {
+            push_warning(warnings, prefix + " requires max_spawns >= 1 (or min_spawns >= 1); skipped");
+            return false;
+        }
+    }
+    area.max_spawns = max_spawns;
+    if (!has_valid_min) {
+        area.min_spawns = max_spawns;
+    } else if (min_spawns < 0) {
+        push_warning(warnings, prefix + ".min_spawns < 0; clamped to 0");
+        area.min_spawns = 0;
+    } else if (min_spawns > max_spawns) {
+        push_warning(warnings, prefix + ".min_spawns > max_spawns; clamped to max_spawns");
+        area.min_spawns = max_spawns;
+    } else {
+        area.min_spawns = min_spawns;
+    }
+    return true;
+}
+
+/// Parses one `extra_population_areas` entry non-throwingly; returns std::nullopt when disabled or invalid.
+inline std::optional<SportPopulationArea> parse_extra_population_area(const nlohmann::json& row, size_t index,
+                                                                      const std::set<std::string>& seen_names,
+                                                                      std::vector<std::string>* warnings) {
+    const std::string prefix = "extra_population_areas[" + std::to_string(index) + "]";
+    if (!row.is_object()) {
+        push_warning(warnings, prefix + " is not an object; skipped");
+        return std::nullopt;
+    }
+    if (const auto en = row.find("enabled"); en != row.end()) {
+        if (!en->is_boolean()) {
+            push_warning(warnings, prefix + ".enabled is not true or false; skipped");
+            return std::nullopt;
+        }
+        if (!en->get<bool>()) return std::nullopt;
+    }
+
+    const auto name_it = row.find("name");
+    if (name_it == row.end() || !name_it->is_string() || is_blank_text(name_it->get_ref<const std::string&>())) {
+        push_warning(warnings, prefix + ".name must be a non-empty string; skipped");
+        return std::nullopt;
+    }
+    SportPopulationArea area;
+    area.name = name_it->get<std::string>();
+    if (area.name == "gm") {
+        push_warning(warnings, prefix + ".name \"gm\" is reserved; skipped");
+        return std::nullopt;
+    }
+    if (seen_names.count(area.name)) {
+        push_warning(warnings, prefix + ": duplicate area name \"" + area.name + "\"; skipped");
+        return std::nullopt;
+    }
+
+    if (const auto water_it = row.find("water"); water_it != row.end()) {
+        if (!water_it->is_string()) {
+            push_warning(warnings, prefix + ".water must be \"Salt\" or \"Fresh\"; skipped");
+            return std::nullopt;
+        }
+        const auto& w = water_it->get_ref<const std::string&>();
+        if (w == "Salt") {
+            area.water = SportWater::Salt;
+        } else if (w == "Fresh") {
+            area.water = SportWater::Fresh;
+        } else {
+            push_warning(warnings, prefix + ".water is Salt or Fresh, not \"" + w + "\"; skipped");
+            return std::nullopt;
+        }
+    }
+
+    const auto bounds_it = row.find("bounds");
+    const auto circles_it = row.find("circles");
+    const bool has_bounds = bounds_it != row.end() && !bounds_it->is_null();
+    const bool has_circles = circles_it != row.end() && !circles_it->is_null();
+    if (has_bounds && has_circles) {
+        push_warning(warnings, prefix + " specifies both bounds and circles; skipped");
+        return std::nullopt;
+    }
+    if (!has_bounds && !has_circles) {
+        push_warning(warnings, prefix + " requires either bounds or circles; skipped");
+        return std::nullopt;
+    }
+    if (has_bounds) {
+        if (!parse_area_bounds(*bounds_it, prefix, area.bounds, warnings)) return std::nullopt;
+    } else {
+        if (!parse_area_circles(*circles_it, prefix, area.circles, warnings)) return std::nullopt;
+    }
+    if (!parse_area_spawn_counts(row, prefix, area, warnings)) return std::nullopt;
+
+    const bool is_salt = area.water == SportWater::Salt;
+    area.force_respawn = 0;
+    if (const auto fr_it = row.find("force_respawn"); fr_it != row.end()) {
+        int fr = 0;
+        if (read_whole_int(*fr_it, fr) && fr >= 0) {
+            area.force_respawn = fr;
+        } else {
+            push_warning(warnings, prefix + ".force_respawn is not a whole number >= 0; its default stays");
+        }
+    }
+
+    area.prevent_overlap = true;
+    if (const auto po_it = row.find("prevent_overlap"); po_it != row.end()) {
+        if (po_it->is_boolean()) {
+            area.prevent_overlap = po_it->get<bool>();
+        } else {
+            push_warning(warnings, prefix + ".prevent_overlap is not true or false; its default stays");
+        }
+    }
+
+    area.partition_length_cm = is_salt ? 30000.0 : 10000.0;
+    if (const auto pl_it = row.find("partition_length_cm"); pl_it != row.end()) {
+        double pl = 0.0;
+        if (read_finite_double(*pl_it, pl) && (pl == 0.0 || pl >= 1.0)) {
+            area.partition_length_cm = pl;
+        } else {
+            push_warning(warnings, prefix + ".partition_length_cm must be 0 or >= 1; its default stays");
+        }
+    }
+
+    area.respawn_s = is_salt ? 300.0 : 150.0;
+    if (const auto rs_it = row.find("respawn_s"); rs_it != row.end()) {
+        double rs = 0.0;
+        if (read_finite_double(*rs_it, rs) && rs > 0.0) {
+            area.respawn_s = rs;
+        } else {
+            push_warning(warnings, prefix + ".respawn_s is not a finite number > 0; its default stays");
+        }
+    }
+
+    area.min_depth_cm = is_salt ? 500.0 : 0.0;
+    if (const auto md_it = row.find("min_depth_cm"); md_it != row.end()) {
+        double md = 0.0;
+        if (read_finite_double(*md_it, md) && md >= 0.0) {
+            area.min_depth_cm = md;
+        } else {
+            push_warning(warnings, prefix + ".min_depth_cm is not a finite number >= 0; its default stays");
+        }
+    }
+
+    const auto parse_salt_clearance = [&](const char* key, double& out) {
+        out = 0.0;
+        const auto it = row.find(key);
+        if (it == row.end()) return;
+        double value = 0.0;
+        if (!read_finite_double(*it, value) || value < 0.0) {
+            push_warning(warnings, prefix + "." + key + " is not a finite number >= 0; its default stays");
+        } else if (!is_salt) {
+            if (value > 0.0) {
+                push_warning(warnings, prefix + "." + key + " applies to Salt areas only; ignored for Fresh");
+            }
+        } else {
+            out = value;
+        }
+    };
+    parse_salt_clearance("min_shore_distance_cm", area.min_shore_distance_cm);
+    parse_salt_clearance("min_edge_distance_cm", area.min_edge_distance_cm);
+
+    area.require_open_ocean = is_salt;
+    if (const auto oo_it = row.find("require_open_ocean"); oo_it != row.end()) {
+        if (!oo_it->is_boolean()) {
+            push_warning(warnings, prefix + ".require_open_ocean is not true or false; its default stays");
+        } else if (is_salt) {
+            area.require_open_ocean = oo_it->get<bool>();
+        }
+    }
+    if (is_salt && !area.require_open_ocean) {
+        if (area.min_shore_distance_cm > 0.0) {
+            push_warning(warnings, prefix + ".min_shore_distance_cm requires require_open_ocean: true; ignored");
+            area.min_shore_distance_cm = 0.0;
+        }
+        if (area.min_edge_distance_cm > 0.0) {
+            push_warning(warnings, prefix + ".min_edge_distance_cm requires require_open_ocean: true; ignored");
+            area.min_edge_distance_cm = 0.0;
+        }
+    }
+    return area;
+}
+
+/// Parses the optional `extra_population_areas` array from `config/sport-fishing.json` non-throwingly.
+inline void parse_extra_population_areas(const nlohmann::json& entries, std::vector<SportPopulationArea>& out,
+                                         std::vector<std::string>* warnings) {
+    if (!entries.is_array()) {
+        push_warning(warnings, "extra_population_areas is not an array; its default stays");
+        return;
+    }
+    std::set<std::string> seen_names;
+    for (size_t i = 0; i < entries.size(); ++i) {
+        auto parsed = parse_extra_population_area(entries[i], i, seen_names, warnings);
+        if (!parsed) continue;
+        seen_names.insert(parsed->name);
+        out.push_back(std::move(*parsed));
+    }
+}
+
+}  // namespace detail
 
 struct SportFishingSettings {
     bool enabled = true;                  // off: every sport cast and chum is refused
@@ -130,6 +528,7 @@ struct SportFishingSettings {
     bool player_in_combat = true;         // the fisher shows in combat from the first landed tick
     bool crate_custom_data = true;        // the crate carries FishLength (6) and FishWeight (7)
     double sale_reach_cm = 1000;          // a crate sale's reach, as the trader's
+    std::vector<SportPopulationArea> extra_population_areas;  // optional config-defined spawn areas (empty: strict retail)
 
     bool velocity_table() const { return root_motion != "in_place"; }
     bool client_ticks() const { return tick_source == "client_requests"; }
@@ -273,6 +672,9 @@ struct SportFishingSettings {
         flag("player_in_combat", s.player_in_combat);
         flag("crate_custom_data", s.crate_custom_data);
         number("sale_reach_cm", s.sale_reach_cm);
+        if (const auto it = d.find("extra_population_areas"); it != d.end()) {
+            detail::parse_extra_population_areas(*it, s.extra_population_areas, warnings);
+        }
         // Bounds the rest of the code counts on.
         if (!(s.movement_hz > 0 && s.movement_hz <= 60)) s.movement_hz = 15;
         if (!(s.hook_roll_interval_s > 0)) s.hook_roll_interval_s = 3.0;

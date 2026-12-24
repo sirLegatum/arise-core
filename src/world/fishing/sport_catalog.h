@@ -190,6 +190,32 @@ struct SportAreaCircle {
     int max_spawns = -1;         // <= 0: unlimited (retail uses -1 and -4)
 };
 
+/// One edge of a rectangular spawn region: either an explicit world coordinate (`anchor` empty)
+/// or a runtime-resolved world anchor ("sea_min_x", "sea_max_x", "sea_min_y", "sea_max_y", or "node:<name>")
+/// plus optional `offset_cm` stored in `value`.
+struct SportAreaBoundEdge {
+    double value = 0.0;
+    std::string anchor;
+    bool dynamic() const { return !anchor.empty(); }
+};
+
+/// Optional axis-aligned 2D rectangular spawn bounds (world cm), for config-defined areas.
+struct SportAreaBounds {
+    double min_x = 0.0;
+    double max_x = 0.0;
+    double min_y = 0.0;
+    double max_y = 0.0;
+    std::optional<double> z;  // omitted: sea_surface_z + 100 (Salt) or water surface (Fresh)
+    std::optional<SportAreaBoundEdge> min_x_spec;
+    std::optional<SportAreaBoundEdge> max_x_spec;
+    std::optional<SportAreaBoundEdge> min_y_spec;
+    std::optional<SportAreaBoundEdge> max_y_spec;
+    bool has_dynamic_edges() const {
+        return (min_x_spec && min_x_spec->dynamic()) || (max_x_spec && max_x_spec->dynamic()) ||
+               (min_y_spec && min_y_spec->dynamic()) || (max_y_spec && max_y_spec->dynamic());
+    }
+};
+
 /// One placed CacheDB FPopulationSetRecordBase -> FPopulationAreaRecordBase (t361/t234/t228/t230).
 struct SportPopulationArea {
     std::string name;            // e.g. Deep_Sea_Fishing_TUR_West, Sport_Fishing_Fresh_Water_Riverlands
@@ -203,6 +229,12 @@ struct SportPopulationArea {
     double partition_length_cm = 0.0;
     double respawn_s = 300.0;    // FPopulationInstanceRecordBase::RespawnTime (300 s salt, 150 s fresh)
     std::vector<SportAreaCircle> circles;
+    std::optional<SportAreaBounds> bounds;
+    double min_depth_cm = 0.0;            // > 0 requires terrain floor at least min_depth_cm below surface when loaded
+    double min_shore_distance_cm = 0.0;   // > 0 requires 2D open-ocean + depth clearance from shore/islands/shallows (Salt)
+    double min_edge_distance_cm = 0.0;    // > 0 requires 2D sea-volume clearance from outer ocean/map border (Salt)
+    bool require_open_ocean = false;      // when true for Salt, validates via WaterVolumes::open_ocean_at(...)
+    bool has_geometry() const { return !circles.empty() || bounds.has_value(); }
 };
 
 struct SportCallout {
