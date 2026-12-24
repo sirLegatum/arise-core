@@ -108,12 +108,6 @@ struct CommissionInstance {
     bool done() const { return count >= target && (!next || next->done()); }
 };
 
-/// A stored commission's times on the synchronized clock: a row written
-/// before migration 46 holds Unix seconds, and GameClock::from_unix moves
-/// them (storage/postgres/quest_store.h, as each row is read). A time
-/// already on that clock, and a completed_at of 0, are left as they are.
-void commission_times_from_unix(CommissionInstance& c);
-
 /// A go-to commission whose holder stands in its area: the instance, and the
 /// distance in cm from the holder to the center of the area that holds it. For a multi-step go-to (GoToSteps) `steps` names the
 /// points the holder stands in the area of (indices into Commission::steps, in the quest's order) and `distance_cm` is the
@@ -265,14 +259,11 @@ inline bool mayoral_completed_already(const CommissionBook& book, const Commissi
 
 /// When the board last refreshed: the start of the current refresh period,
 /// on the hour for retail's 60 minutes.
-/// `now` is the synchronized clock (world/game_clock.h, Unix time minus
-/// GameClock::kEpoch); the period is floored on the wall clock, so a board
-/// still refreshes on the hour and not at hh:13:20 (1781000000 mod 3600 =
-/// 800). The answer is on the synchronized clock again.
+/// `now` is the synchronized clock (world/game_clock.h, Unix seconds), so a
+/// board refreshes on the hour of the wall clock.
 double commission_refresh_time(double now, uint32_t refresh_minutes);
 
-/// FDateTime ticks of a synchronized second: GameClock::kEpoch is added back,
-/// so the date is the wall-clock one and not 1970.
+/// FDateTime ticks of a synchronized second (Unix seconds): the wall-clock date.
 uint64_t commission_ticks(double seconds);
 
 /// A GUID made from another and an index, stable: the reward items'

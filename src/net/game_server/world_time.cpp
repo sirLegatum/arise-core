@@ -103,7 +103,7 @@ bool GameServer::send_game_time(ClientState& cs, const sockaddr_in& addr, const 
                     bool forced) {
     namespace emit = aoc::protocol::emit;
     try {
-        const auto parameters = emit::ClientTimeCodec::set_time(game, sync);
+        const auto parameters = emit::ClientTimeCodec::set_time(game, aoc::world::GameClock::to_client(sync));
         for (int send = 0; send < (forced ? 2 : 1); ++send) {
             if (!send_controller_rpc(cs, addr, client_key, emit::ClientTimeCodec::kClientSetTimeField, parameters)) {
                 spdlog::warn("[Time] ClientSetTime for {} could not be sent", client_key);

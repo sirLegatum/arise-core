@@ -1142,7 +1142,7 @@ bool GameServer::start() {
                                  "{} s (design/building-node-mods.json)", settings.building_resource_seconds, *retail);
                 aoc::world::SettlementGeneration::Hooks hooks;
                 // Unix seconds: the generations fall on the clock's multiples of the period (on the hour, UTC).
-                hooks.now_seconds = [this] { return synchronized_seconds() + static_cast<double>(aoc::world::GameClock::kEpoch); };
+                hooks.now_seconds = [this] { return synchronized_seconds(); };
                 hooks.nodes = [this] { return city_node_catalog().keys_on_map(aoc::net::world_state::NodeLevelService::kMap); };
                 hooks.plots = [this](int64_t node) { return settlement_plots(node); };
                 hooks.add = [this](int64_t node, const std::map<int64_t, int32_t>& gifts, int32_t cap,
@@ -1166,7 +1166,7 @@ bool GameServer::start() {
             // standing service buildings of every node on the map. The store is idempotent per node and instant, so a restart never charges twice.
             if (node_plots_) {
                 aoc::world::NodeMaintenance::Hooks hooks;
-                hooks.now_seconds = [this] { return static_cast<int64_t>(synchronized_seconds()) + aoc::world::GameClock::kEpoch; };
+                hooks.now_seconds = [this] { return static_cast<int64_t>(synchronized_seconds()); };
                 hooks.nodes = [this] { return city_node_catalog().keys_on_map(aoc::net::world_state::NodeLevelService::kMap); };
                 hooks.bill = [this](int64_t node) {
                     return aoc::world::maintenance_bill(catalogs_.node_layouts(config_.design_directory), settlement_plots(node),
@@ -5052,7 +5052,7 @@ std::vector<aoc::protocol::emit::NodeSummarySkillPoints> GameServer::NodeLevelRe
 }
 
 int64_t GameServer::NodeLevelRelay::next_maintenance(int64_t) {
-    return server.node_maintenance_ ? server.node_maintenance_->next_due(static_cast<int64_t>(server.synchronized_seconds()) + aoc::world::GameClock::kEpoch) : 0;
+    return server.node_maintenance_ ? server.node_maintenance_->next_due(static_cast<int64_t>(server.synchronized_seconds())) : 0;
 }
 
 std::string GameServer::NodeLevelRelay::maintenance_note(int64_t node) {

@@ -98,7 +98,7 @@ int main() {
     try {
         const aoc::test::OwnDatabase own(url, "aoc_test_item_corrections_db");
         Database database(own.url());
-        check(apply_schema(database) == 232, "apply_schema ends at 232");
+        check(apply_schema(database) == 233, "apply_schema ends at 233");
 
         // ---- the holdings: anna's backpack through the save the server makes (a ledger row each), bert's warehouse and listing, anna's ship and bar ----
         for (const char* id : {"anna", "bert"})

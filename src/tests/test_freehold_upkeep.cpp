@@ -274,7 +274,7 @@ void test_service_state_machine() {
 void test_postgres_integration(const std::string& base_url) {
     const aoc::test::OwnDatabase own(base_url, "aoc_test_freehold_upkeep", aoc::test::OwnDatabase::Mode::Empty);
     Database db(own.url());
-    check(apply_schema(db) == 232, "apply_schema reaches version 232");
+    check(apply_schema(db) == 233, "apply_schema reaches version 233");
 
     // Seed account and two characters
     const std::string acct1 = "11111111-1111-1111-1111-111111111111";

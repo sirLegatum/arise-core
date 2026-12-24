@@ -13,12 +13,10 @@
 #include "features/crafting/net/processing_jobs.h"
 #include "features/crafting/storage/processing_job_store.h"
 #include "storage/postgres/schema.h"
-#include "world/game_clock.h"
 
 #include <cassert>
 #include <cstdlib>
 #include <iostream>
-#include <stdexcept>
 
 using namespace aoc::storage::pg;
 using aoc::protocol::emit::CraftItemState;
@@ -51,40 +49,31 @@ ProcessingJobRecord job(const std::string& character, const std::string& craft, 
 
 }  // namespace
 
-// #2097: a format-2 row queued before the 2026-12-20 re-epoch keeps its blob's queue time on the old epoch (migration 232
-// shifts the effective_start column, not the bytea), so a Pending job read back ~7.2e6 s (83 d) in the future. Without a
-// database: the stored bytes of such a row, the conversion `load` applies, and what the wire then shows.
-void reepoched_queue_time() {
+// A format-2 row's queue time, without a database: on the epoch migration 232 chose, or on the one before it when the row
+// was queued earlier, since 232 moved the effective_start column but not the blob (#2097). Both come out as Unix seconds.
+void format_2_queue_time() {
     constexpr double kShift = ProcessingJobStore::kReepoch232Shift;
-    constexpr double kRunStart = 9'570'000.0, kQueued = 9'571'000.0, kNow = 9'572'000.0;
+    constexpr double kEpoch = static_cast<double>(ProcessingJobStore::kFixedEpoch);
+    constexpr double kQueued = 1'797'771'000.0, kRunStart = 1'797'770'000.0;
     constexpr double kDuration = 7200.0;  // the 2 h cooking job of the report
-    auto waiting = job("anna", "0000000000000000000000000000aa0a", 7, kRunStart + kDuration);  // behind a running job
-    waiting.state.start_time = kQueued + kShift;  // stored before 232: effective_start moved, this did not
+    constexpr double kBehind = kRunStart + kDuration;  // the effective_start of a job waiting behind a running one
+    const auto unix_time = ProcessingJobStore::unix_queue_time;
+    assert(unix_time(kQueued - kEpoch, kBehind) == kQueued);           // written after 232
+    assert(unix_time(kQueued - kEpoch + kShift, kBehind) == kQueued);  // written before it
+    // `!finishjobs` moves effective_start back by the duration, so the queue time may be a little after it, on either epoch.
+    assert(unix_time(kQueued - kEpoch, kQueued - kDuration) == kQueued);
+    assert(unix_time(kQueued - kEpoch + kShift, kQueued - kDuration) == kQueued);
+    assert(unix_time(kQueued - kEpoch, kQueued - 86400) == kQueued);   // a day's lag is not the shift
+    assert(unix_time(0, kBehind) == 0);                                // unset stays unset
+    // What the wire then shows of the waiting job: its own 2 h, not 83 days and 2 h.
+    auto waiting = job("anna", "0000000000000000000000000000aa0a", 7, kBehind);
+    waiting.state.start_time = unix_time(kQueued - kEpoch + kShift, kBehind);
     waiting.state.duration = static_cast<float>(kDuration);
-    // What load does with the stored row, and what the wire then shows.
-    {   // before the fix: Pending, and the wire's StartTime + Duration reads 83 d 2 h
-        const auto wire = aoc::net::ProcessingJobs::wire_state(waiting, kNow);
-        assert(wire.start_time + static_cast<double>(wire.duration) - kNow > kShift);
-    }
-    const auto fixed = ProcessingJobStore::reepoched_queue_time(waiting.state.start_time, waiting.effective_start);
-    assert(fixed && *fixed == kQueued);
-    waiting.state.start_time = *fixed;
-    assert(aoc::net::ProcessingJobs::status_at(waiting, kNow) == aoc::net::ProcessingJobs::Status::Pending);
-    const auto wire = aoc::net::ProcessingJobs::wire_state(waiting, kNow);
+    const double now = kQueued + 1000;
+    assert(aoc::net::ProcessingJobs::status_at(waiting, now) == aoc::net::ProcessingJobs::Status::Pending);
+    const auto wire = aoc::net::ProcessingJobs::wire_state(waiting, now);
     assert(wire.start_time == kQueued && static_cast<double>(wire.duration) == kDuration);
-    // Converted once: the value it saves is not converted again.
-    assert(!ProcessingJobStore::reepoched_queue_time(*fixed, waiting.effective_start));
-    // A row that was right stays: a queue time before, at or just after effective_start (`!finishjobs` moves
-    // effective_start back by the duration, a cancel's move-up by up to the queue ahead), and an unset 0.
-    assert(!ProcessingJobStore::reepoched_queue_time(1000, 1300));
-    assert(!ProcessingJobStore::reepoched_queue_time(1300, 1300));
-    assert(!ProcessingJobStore::reepoched_queue_time(kNow - 100, kNow - kDuration));
-    assert(!ProcessingJobStore::reepoched_queue_time(0, 1300));
-    // A day's lag is told from the stale ones. A stale row that `!finishjobs` had touched (queue time after
-    // effective_start by up to a duration) gets its exact queue time back, not effective_start.
-    assert(!ProcessingJobStore::reepoched_queue_time(kQueued + 86400, kQueued));
-    assert(*ProcessingJobStore::reepoched_queue_time(kQueued + kShift + 50, kQueued) == kQueued + 50);
-    std::cout << "  [ok] a format-2 blob's queue time from before the re-epoch converts once; wire_state gives the 2 h job its own 2 h\n";
+    std::cout << "  [ok] a format-2 queue time from either side of migration 232 reads as the same Unix seconds\n";
 }
 
 // The `state` column's text without a database: the base output after the state, a row without one as it always was, and
@@ -129,7 +118,7 @@ void state_text() {
 
 int main() {
     state_text();
-    reepoched_queue_time();
+    format_2_queue_time();
     const char* url = std::getenv("AOC_DATABASE_URL");
     if (!url || !*url) {
         std::cout << "test_processing_job_store: skipped (set AOC_DATABASE_URL to run it)\n";
@@ -184,65 +173,45 @@ int main() {
         const std::string other_format = "0000000000000000000000000000aa03", garbage = "0000000000000000000000000000aa04";
         store.save(job("anna", other_format, 3, 1400));
         store.save(job("anna", garbage, 4, 1500));
-        database.session().exec("update processing_jobs set format = 3 where craft_id = $1", {other_format});
+        database.session().exec("update processing_jobs set format = 4 where craft_id = $1", {other_format});
         database.session().exec("update processing_jobs set state = '\\x0102' where craft_id = $1", {garbage});
         const auto jobs = store.load("anna");
         assert(jobs.size() == 2 && jobs[0].state.craft_id == first && jobs[1].state.craft_id == second);
         database.session().exec("delete from processing_jobs where craft_id in ($1, $2)", {other_format, garbage});
         std::cout << "  [ok] a row of another format or an undecodable state is skipped, not thrown\n";
     }
-    // A format-1 row holds Unix seconds: load converts its blob's start_time once and writes it back as format 2.
-    // (effective_start is converted by migration 19's SQL, so it is read as stored.)
-    {
-        const std::string unix_row = "0000000000000000000000000000aa05";
-        constexpr double kSync = 9'772'338.0;
-        const double unix_start = kSync + static_cast<double>(aoc::world::GameClock::kEpoch);
-        auto old = job("anna", unix_row, 5, kSync);
-        old.state.start_time = unix_start;
-        store.save(old);
-        database.session().exec("update processing_jobs set format = 1 where craft_id = $1", {unix_row});
-        auto jobs = store.load("anna");
-        assert(jobs.size() == 3 && jobs[2].state.craft_id == unix_row);
-        assert(jobs[2].state.start_time == kSync && jobs[2].effective_start == kSync);
-        {
-            auto session = database.session();
-            assert(session.exec("select format from processing_jobs where craft_id = $1", {unix_row}).integer(0, 0) == 2);
-        }
-        jobs = store.load("anna");
-        assert(jobs[2].state.start_time == kSync);  // converted once, not again
-        database.session().exec("delete from processing_jobs where craft_id = $1", {unix_row});
-        std::cout << "  [ok] a format-1 row's start_time moves to the synchronized clock and is saved as format 2\n";
-    }
-    // A format-2 row queued before the 2026-12-20 re-epoch (#2097): migration 232 shifted its effective_start column
-    // but not the blob's queue time, so a Pending job read back ~7.2e6 s (83 d) in the future. load moves the blob's
-    // start_time onto the new epoch and saves it (what the wire then shows: reepoched_queue_time above).
-    {
-        constexpr double kShift = ProcessingJobStore::kReepoch232Shift;
-        const std::string running = "0000000000000000000000000000aa06", pending = "0000000000000000000000000000aa07";
-        constexpr double kRunStart = 9'570'000.0, kQueued = 9'571'000.0, kDuration = 7200.0;
-        auto ahead = job("anna", running, 6, kRunStart);
-        ahead.state.start_time = kRunStart;  // already running: its wire start_time is effective_start, never the blob's
-        ahead.state.duration = static_cast<float>(kDuration);
-        auto waiting = job("anna", pending, 7, kRunStart + kDuration);  // behind the running job
-        waiting.state.start_time = kQueued + kShift;                      // the old epoch's value, as the column was before 232
-        waiting.state.duration = static_cast<float>(kDuration);
-        store.save(ahead);
-        store.save(waiting);
-        const auto find = [&](const std::vector<ProcessingJobRecord>& jobs, const std::string& craft) -> const ProcessingJobRecord& {
-            for (const auto& j : jobs) if (j.state.craft_id == craft) return j;
-            throw std::logic_error("job not loaded");
+    // Older formats: a format-1 blob holds Unix seconds as format 3 does; a format-2 blob holds its start_time less
+    // kFixedEpoch, or less the epoch before migration 232. Load reads all of them as Unix seconds and writes the row back
+    // as format 3, once. (effective_start is converted by migration 233's SQL, so it is read as stored.)
+    constexpr double kEpoch = static_cast<double>(ProcessingJobStore::kFixedEpoch);
+    for (const auto& [format, epoch] : {std::pair{ProcessingJobStore::kUnixStateFormat, 0.0},
+                                        std::pair{ProcessingJobStore::kFixedEpochStateFormat, kEpoch},
+                                        std::pair{ProcessingJobStore::kFixedEpochStateFormat, kEpoch - ProcessingJobStore::kReepoch232Shift}}) {
+        const std::string old_row = "0000000000000000000000000000aa05";
+        const auto stored_format = [&] {
+            return database.session().exec("select format from processing_jobs where craft_id = $1", {old_row}).integer(0, 0);
         };
+        auto old = job("anna", old_row, 5, 1'797'772'338);
+        old.state.start_time = 1'797'772'338;
+        store.save(old);
+        auto stored = old.state;
+        stored.start_time -= epoch;
+        // First with its taken materials unreadable: the job loads converted but is not written back, which would empty them.
+        database.session().exec("update processing_jobs set state = $2::bytea, format = $3::smallint, taken = 'x' where craft_id = $1",
+                                {old_row, ProcessingJobStore::encode_state(stored, std::nullopt), std::to_string(format)});
         auto jobs = store.load("anna");
-        const auto& got = find(jobs, pending);
-        assert(got.effective_start == kRunStart + kDuration && got.state.start_time == kQueued);
-        assert(find(jobs, running).state.start_time == kRunStart);
-        // Saved once: a second load reads the same, and the stored blob is the converted one.
-        jobs = store.load("anna");
-        assert(find(jobs, pending).state.start_time == kQueued);
-        for (const auto& id : {running, pending})
-            database.session().exec("delete from processing_jobs where craft_id = $1", {id});
-        std::cout << "  [ok] a format-2 row's blob queue time from before the re-epoch moves to the new epoch, once\n";
+        assert(jobs.size() == 3 && jobs[2].state.craft_id == old_row && jobs[2].state.start_time == 1'797'772'338);
+        assert(stored_format() == format);
+        database.session().exec("update processing_jobs set taken = '' where craft_id = $1", {old_row});
+        for (int load = 0; load < 2; ++load) {  // converted once, not again
+            jobs = store.load("anna");
+            assert(jobs.size() == 3 && jobs[2].state.craft_id == old_row);
+            assert(jobs[2].state.start_time == 1'797'772'338 && jobs[2].effective_start == 1'797'772'338);
+            assert(stored_format() == ProcessingJobStore::kStateFormat);
+        }
+        database.session().exec("delete from processing_jobs where craft_id = $1", {old_row});
     }
+    std::cout << "  [ok] format-1 and format-2 rows read as Unix seconds and are saved back as format 3\n";
     store.remove(first);
     assert(store.load("anna").size() == 1 && store.load("bert").size() == 1);
     database.session().exec("delete from characters where id = $1", {"anna"});

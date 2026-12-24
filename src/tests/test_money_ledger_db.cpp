@@ -270,7 +270,7 @@ int main() {
             old.session().exec("insert into economy.character_currencies (character_id, currency_def, amount) values"
                                " ('anna', " + std::string(kCopper) + ", 1234), ('anna', 99, 7), ('bert', " + kCopper + ", 0), ('cara', " + kCopper + ", 5)");
             old.session().exec("insert into node.node_inventories (node_guid, copper) values (" + std::string(kNode) + ", 777), (42, 0)");
-            check(apply_schema(old) == 232, "and takes 131 through 232");
+            check(apply_schema(old) == 233, "and takes 131 through 233");
             check(count(old, "select count(*) from economy.money_ledger") == 4 &&
                       count(old, "select count(*) from economy.money_ledger where reason = 'opening_balance' and party_kind = 'system' and actor is null") == 4,
                   "four balances above 0 (three wallet entries and one treasury) are four opening rows; the entries at 0 have none");

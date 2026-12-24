@@ -14,6 +14,7 @@
 #include "protocol/emit/end_ability_codec.h"
 #include "protocol/emit/intrepid_netguid.h"
 #include "protocol/wire/ue5_primitives.h"
+#include "world/game_clock.h"
 #include "mount_sprint_fixtures.h"
 
 #include <bit>
@@ -308,6 +309,8 @@ void the_server_sends_what_the_rule_returns() {
 }  // namespace
 
 int main() {
+    // The times below are retail's, on the client's clock: an epoch of 0 sends them as they are, bit for bit.
+    aoc::world::GameClock::pin_epoch_for_tests(0);
     the_drakes_three_dashes();
     the_terror_birds_dash();
     a_fresh_mount();

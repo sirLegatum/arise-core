@@ -45,11 +45,6 @@ uint32_t CommissionInstance::remaining() const {
     return target_now - std::min(count_now, target_now);
 }
 
-void commission_times_from_unix(CommissionInstance& c) {
-    c.accepted_at = GameClock::from_unix(c.accepted_at);
-    c.completed_at = GameClock::from_unix(c.completed_at);
-}
-
 void CommissionBook::restore(std::vector<CommissionInstance> rows) {
     active_.clear();
     completed_.clear();
@@ -308,14 +303,12 @@ void CommissionBook::settle(CommissionInstance& commission, double now) {
 
 double commission_refresh_time(double now, uint32_t refresh_minutes) {
     const double period = std::max<uint32_t>(1, refresh_minutes) * 60.0;
-    const double epoch = static_cast<double>(GameClock::kEpoch);
-    return std::floor((now + epoch) / period) * period - epoch;
+    return std::floor(now / period) * period;
 }
 
 uint64_t commission_ticks(double seconds) {
     constexpr uint64_t kUnixEpochTicks = 621355968000000000ULL;
-    const double unix_seconds = seconds + static_cast<double>(GameClock::kEpoch);
-    return kUnixEpochTicks + static_cast<uint64_t>(std::llround(std::max(0.0, unix_seconds) * 1000.0)) * 10000ULL;
+    return kUnixEpochTicks + static_cast<uint64_t>(std::llround(std::max(0.0, seconds) * 1000.0)) * 10000ULL;
 }
 
 CommissionGuid commission_derived_guid(const CommissionGuid& seed, uint32_t index) {

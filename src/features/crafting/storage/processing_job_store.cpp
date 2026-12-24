@@ -1,11 +1,8 @@
 #include "features/crafting/storage/processing_job_store.h"
 
-#include "world/game_clock.h"
-
 #include <spdlog/spdlog.h>
 
 #include <cstdio>
-#include <optional>
 #include <stdexcept>
 #include <tuple>
 
@@ -64,9 +61,10 @@ std::pair<CraftItemState, std::optional<ProcessingJobBase>> ProcessingJobStore::
     return out;
 }
 
-std::optional<double> ProcessingJobStore::reepoched_queue_time(double queue_time, double effective_start) {
-    if (queue_time - effective_start <= kReepoch232Shift / 2) return std::nullopt;
-    return queue_time - kReepoch232Shift;
+double ProcessingJobStore::unix_queue_time(double queue_time, double effective_start) {
+    if (queue_time <= 0) return queue_time;
+    const double unix_seconds = queue_time + static_cast<double>(kFixedEpoch);
+    return unix_seconds - effective_start > kReepoch232Shift / 2 ? unix_seconds - kReepoch232Shift : unix_seconds;
 }
 
 std::vector<ProcessingJobRecord> ProcessingJobStore::load(const std::string& character_id) {
@@ -79,9 +77,9 @@ std::vector<ProcessingJobRecord> ProcessingJobStore::load(const std::string& cha
         job.character_id = character_id;
         try {
             const auto format = rows.integer(row, 4);
-            if (format != kStateFormat && format != kUnixStateFormat)
+            if (format != kStateFormat && format != kFixedEpochStateFormat && format != kUnixStateFormat)
                 throw DatabaseError("state format " + std::to_string(format) + ", this server reads " +
-                                    std::to_string(kUnixStateFormat) + " and " + std::to_string(kStateFormat));
+                                    std::to_string(kUnixStateFormat) + " to " + std::to_string(kStateFormat));
             job.station_key = rows.text(row, 0);
             job.seq = rows.integer(row, 1);
             job.effective_start = rows.real(row, 2);
@@ -95,23 +93,16 @@ std::vector<ProcessingJobRecord> ProcessingJobStore::load(const std::string& cha
                 spdlog::error("[ProcessingJobStore] job {} of {}: its taken materials are unreadable, kept without them: {}",
                               rows.text(row, 5), character_id, ex.what());
             }
-            if (format == kUnixStateFormat) {
-                // effective_start was converted by migration 19; the blob's start_time is converted here, once.
-                job.state.start_time = aoc::world::GameClock::from_unix(job.state.start_time);
-                save(job);
-            } else if (const auto queued = reepoched_queue_time(job.state.start_time, job.effective_start)) {
-                // A format-2 row written before the 2026-12-20 re-epoch: migration 232 moved the effective_start column
-                // but cannot reach this bit-packed blob, so its queue time is still on the old epoch (#2097).
-                job.state.start_time = *queued;
-                // Converted in memory either way. Saved only when `taken` was read (a save would write it back empty) and
-                // without losing the job to a failed write: the conversion is repeatable, so the next load tries again.
-                if (taken_read) {
-                    try {
-                        save(job);
-                    } catch (const std::exception& ex) {
-                        spdlog::error("[ProcessingJobStore] job {} of {}: its converted queue time was not saved: {}",
-                                      rows.text(row, 5), character_id, ex.what());
-                    }
+            if (format == kFixedEpochStateFormat)
+                job.state.start_time = unix_queue_time(job.state.start_time, job.effective_start);
+            // An older row is written back as format 3. Only when `taken` was read (a save would write it back empty) and
+            // without losing the job to a failed write: the conversion is repeatable, so the next load tries again.
+            if (format != kStateFormat && taken_read) {
+                try {
+                    save(job);
+                } catch (const std::exception& ex) {
+                    spdlog::error("[ProcessingJobStore] job {} of {}: its converted queue time was not saved: {}",
+                                  rows.text(row, 5), character_id, ex.what());
                 }
             }
         } catch (const std::exception& ex) {

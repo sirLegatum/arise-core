@@ -39,6 +39,7 @@
 #include "protocol/emit/craft_state_codec.h"
 #include "protocol/emit/quest_codec.h"
 #include "protocol/wire/ue5_primitives.h"
+#include "world/game_clock.h"
 
 #include <array>
 #include <cstdint>
@@ -110,7 +111,7 @@ public:
     static void write_list(BunchWriter& out, const CommissionBoardListWire& list) {
         out.write_uint64(list.node);
         QuestCodec::write_guid(out, list.guid);
-        out.write_double(list.time_of_last_refresh);
+        out.write_double(aoc::world::GameClock::to_client(list.time_of_last_refresh));
         out.write_uint64(list.board_record);
         out.write_int32(static_cast<int32_t>(list.previews.size()));
         for (const auto& p : list.previews) {
@@ -135,7 +136,7 @@ public:
         const auto time = in.take(64), record = time ? in.take(64) : std::nullopt;
         const auto n = record ? in.count32(64) : std::nullopt;
         if (!n) return std::nullopt;
-        out.time_of_last_refresh = std::bit_cast<double>(*time);
+        out.time_of_last_refresh = aoc::world::GameClock::from_client(std::bit_cast<double>(*time));
         out.board_record = *record;
         for (uint32_t i = 0; i < *n; ++i) {
             QuestPreviewWire p;

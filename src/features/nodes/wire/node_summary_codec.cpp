@@ -1,6 +1,7 @@
 #include "features/nodes/wire/node_summary_codec.h"
 
 #include "protocol/emit/chat_message_codec.h"
+#include "world/game_clock.h"
 
 #include <cmath>
 #include <limits>
@@ -113,12 +114,12 @@ void NodeSummaryCodec::plot_overview(BunchWriter& w, const std::vector<NodeSumma
         w.write_uint64(static_cast<uint64_t>(plot.plot));
         w.write_uint64(static_cast<uint64_t>(plot.building));
         w.write_bits(plot.state, 4);
-        w.write_uint64(static_cast<uint64_t>(plot.building_time_end));
+        w.write_uint64(static_cast<uint64_t>(aoc::world::GameClock::to_client_whole(plot.building_time_end)));
         write_contributions(w, plot.building_contribution);
         write_contributions(w, plot.expansion_contribution);
         w.write_bits(plot.expansion_state, 4);
         w.write_uint64(static_cast<uint64_t>(plot.in_progress_expansion_id));
-        w.write_uint64(static_cast<uint64_t>(plot.expansion_project_time_end));
+        w.write_uint64(static_cast<uint64_t>(aoc::world::GameClock::to_client_whole(plot.expansion_project_time_end)));
         if (plot.purchased_expansions.size() > 0xFFFF)
             throw std::invalid_argument("Too many purchased ranks for one plot");
         w.write_uint16(static_cast<uint16_t>(plot.purchased_expansions.size()));
@@ -165,7 +166,7 @@ void NodeSummaryCodec::write_relic_instances(BunchWriter& w, const std::vector<N
         w.write_uint32(item.relic_guid_b);
         w.write_uint32(item.relic_guid_c);
         w.write_uint32(item.relic_guid_d);
-        w.write_double(item.relic_expiration_in_sync_time);
+        w.write_double(aoc::world::GameClock::to_client(item.relic_expiration_in_sync_time));
         w.write_uint64(static_cast<uint64_t>(item.relic_expiration_time_ticks));
         w.write_uint64(static_cast<uint64_t>(item.node_id));
         w.write_bit(item.is_relic_active ? 1 : 0);

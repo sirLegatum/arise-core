@@ -1,4 +1,5 @@
 #include "features/plots/wire/construction_codec.h"
+#include "world/game_clock.h"
 
 #include <stdexcept>
 
@@ -70,8 +71,8 @@ BunchWriter ConstructionCodec::progress(const BuildingConstructionProgress& repl
     int64_or_skip(w, reply.node);
     int64_or_skip(w, reply.plot);
     enum4_or_skip(out, w, reply.building_state);
-    int64_or_skip(w, reply.building_state_time_end);
-    int64_or_skip(w, reply.project_time_end);
+    int64_or_skip(w, aoc::world::GameClock::to_client_whole(reply.building_state_time_end));
+    int64_or_skip(w, aoc::world::GameClock::to_client_whole(reply.project_time_end));
     int64_or_skip(w, reply.expansion_slot);
     int64_or_skip(w, reply.expansion);
     enum4_or_skip(out, w, reply.expansion_state);
@@ -103,7 +104,7 @@ BunchWriter ConstructionCodec::contribution_window(const ContributionWindow& win
     int64_or_skip(w, window.node);
     int64_or_skip(w, window.plot);
     int64_or_skip(w, window.building);
-    int64_or_skip(w, window.end_time);
+    int64_or_skip(w, aoc::world::GameClock::to_client_whole(window.end_time));
     if (window.cost_ids.empty()) {
         w.skipped();
     } else {
@@ -125,7 +126,7 @@ std::optional<ConstructionCodec::ContributionWindow> ConstructionCodec::read_con
         out.node = static_cast<int64_t>(in.int64().value_or(0));
         out.plot = static_cast<int64_t>(in.int64().value_or(0));
         out.building = static_cast<int64_t>(in.int64().value_or(0));
-        out.end_time = static_cast<int64_t>(in.int64().value_or(0));
+        out.end_time = aoc::world::GameClock::from_client_whole(static_cast<int64_t>(in.int64().value_or(0)));
         if (const auto count = in.array_count())
             for (uint16_t i = 0; i < *count; ++i) out.cost_ids.push_back(static_cast<int64_t>(in.leaf(64)));
         return out;

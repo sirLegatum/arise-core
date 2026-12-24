@@ -121,6 +121,7 @@
 #include "protocol/emit/bunch_writer.h"
 #include "protocol/emit/cityhash64.h"
 #include "protocol/emit/craft_state_codec.h"
+#include "world/game_clock.h"
 #include "protocol/emit/item_instance_codec.h"
 #include "protocol/emit/item_storage_event_codec.h"
 #include "protocol/wire/ue5_primitives.h"
@@ -425,14 +426,14 @@ public:
         for (const auto& o : q.objectives) {
             write_guid(out, o.instance);
             out.write_uint64(o.record);
-            out.write_double(o.start);
+            out.write_double(aoc::world::GameClock::to_client(o.start));
             out.write_uint16(static_cast<uint16_t>(o.participants.size()));
             for (const auto p : o.participants) out.write_uint64(p);
             write_vector(out, o.location);
             out.write_bit(o.pending_completion);
             out.write_bit(o.reward_aggregated);
         }
-        out.write_double(q.start);
+        out.write_double(aoc::world::GameClock::to_client(q.start));
         for (const auto* list : {&q.active, &q.all_time}) {
             out.write_uint16(static_cast<uint16_t>(list->size()));
             for (const auto& guid : *list) write_guid(out, guid);

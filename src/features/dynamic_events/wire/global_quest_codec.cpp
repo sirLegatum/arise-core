@@ -1,6 +1,7 @@
 #include "features/dynamic_events/wire/global_quest_codec.h"
 
 #include "protocol/wire/ue5_primitives.h"
+#include "world/game_clock.h"
 
 #include <cstring>
 #include <stdexcept>
@@ -57,7 +58,7 @@ void GlobalQuestCodec::write_item(emit::BunchWriter& out, const GlobalQuestChang
                 if (item.marker) emit::QuestCodec::write_vector(out, *item.marker);
                 break;
             case 11: out.write_int32(item.participants); break;
-            case 12: out.write_double(item.start); break;
+            case 12: out.write_double(aoc::world::GameClock::to_client(item.start)); break;
             case 13: out.write_uint64(item.location); break;
             case 14: out.write_float(item.marker_size); break;
         }

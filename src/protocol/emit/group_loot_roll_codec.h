@@ -24,6 +24,7 @@
 #include "protocol/emit/bunch_writer.h"
 #include "protocol/emit/chat_message_codec.h"
 #include "protocol/emit/intrepid_netguid.h"
+#include "world/game_clock.h"
 #include "protocol/emit/item_instance_codec.h"
 #include "protocol/wire/ue5_primitives.h"
 
@@ -98,7 +99,7 @@ public:
         out.write_bit_range(item.data(), 0, item.bit_pos());
         out.write_bits(roll.default_method, kDefaultMethodBits);
         out.write_bits(roll.allocation_method, kMethodBits);
-        out.write_double(roll.start_time);
+        out.write_double(aoc::world::GameClock::to_client(roll.start_time));
         out.write_float(roll.lifetime);
         return out;
     }

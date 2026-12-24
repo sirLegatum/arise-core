@@ -13,6 +13,7 @@
 #include "protocol/emit/item_instance_codec.h"
 #include "protocol/emit/rpc_parameters.h"
 #include "protocol/emit/stabled_vehicle_window_codec.h"
+#include "world/game_clock.h"
 #include "world/monster_population.h"
 
 #include <fmt/format.h>
@@ -601,7 +602,7 @@ CaravanPile CaravanDeploy::wire_of(const aoc::protocol::PlayerNetGuidBlock& bloc
     out.owner_guid = owner_guid;
     // The clock the client's timer reads, floored to the whole second as the three captures' are, and 120.0 of lifetime: a pile that is stood again by a restart has the time it was
     // placed at, which its due time says (placement + 118).
-    out.activation_time = static_cast<float>(std::floor(at.due_at - CaravanDeployCodec::kBirthDelaySeconds));
+    out.activation_time = static_cast<float>(std::floor(aoc::world::GameClock::to_client(at.due_at - CaravanDeployCodec::kBirthDelaySeconds)));
     out.lifetime = CaravanDeployCodec::kLifetimeSeconds;
     return out;
 }

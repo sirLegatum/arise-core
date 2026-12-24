@@ -393,7 +393,7 @@ int main() {
                 inventory_row(session, "ir-a", 3, kW);
                 mule_row(session, "ir-a", 1, kW);
             }
-            check(apply_schema(database) == 232, "after the duplicates are gone, the leftover is settled and every omitted migration through 232 applies");
+            check(apply_schema(database) == 233, "after the duplicates are gone, the leftover is settled and every omitted migration through 233 applies");
             check(where_is(database, kW) == "item.inventory_items" &&
                       database.session().exec("select count(*) from item.mule_cargo where instance_id = $1", {kW}).integer(0, 0) == 0,
                   "the inventory copy of a crate also in a mule's bag is kept, the bag's row is deleted");
@@ -407,7 +407,7 @@ int main() {
                       transaction.commit();
                   }) == "23505",
                   "after the backfill, an instance a mule holds cannot also enter the warehouse");
-            check(apply_schema(database) == 232 && registered(database) == 3, "applying again changes nothing");
+            check(apply_schema(database) == 233 && registered(database) == 3, "applying again changes nothing");
             // 190 under another number, as a round database that ran it before a renumbering meets it: the table is there, a crate lies in it, and the migration runs again over both.
             const std::string kGround = "00000000000000000000000000000006";
             {
@@ -415,7 +415,7 @@ int main() {
                 ground_row(session, kGround);
                 session.exec("delete from schema_version where version = 190");
             }
-            check(apply_schema(database) == 232 && where_is(database, kGround) == "item.ground_crates" && registered(database) == 4,
+            check(apply_schema(database) == 233 && where_is(database, kGround) == "item.ground_crates" && registered(database) == 4,
                   "190 run again over a database that has its table and a crate on the ground changes nothing");
         }
         std::cout << "  [ok] the backfill registers existing rows and refuses an existing duplicate\n";
@@ -431,7 +431,7 @@ int main() {
             check(apply_schema(database, without_49) == 132, "the database stands at 132 without 49 (and 51, 86 and 133)");
             check(database.session().exec("select to_regclass('player.stabled_vehicles') is null").boolean(0, 0),
                   "the stabled vehicles' table does not exist at 112 without 49");
-            check(apply_schema(database) == 232, "the full list still ends at 232");
+            check(apply_schema(database) == 233, "the full list still ends at 233");
             check(database.session().exec("select count(*) from schema_version where version in (49, 51)").integer(0, 0) == 2 &&
                       !database.session().exec("select to_regclass('item.stabled_vehicle_parts') is null").boolean(0, 0) &&
                       !database.session().exec("select to_regclass('item.stabled_vehicle_crates') is null").boolean(0, 0),
@@ -461,7 +461,7 @@ int main() {
             check(database.session().exec("select count(*) from schema_version where version = 133").integer(0, 0) == 0,
                   "the refused 133 left no version");
             database.session().exec("delete from item.inventory_items");
-            check(apply_schema(database) == 232 && where_is(database, kX) == "item.loot_pile_items",
+            check(apply_schema(database) == 233 && where_is(database, kX) == "item.loot_pile_items",
                   "133 backfills the pile items under their table");
             std::cout << "  [ok] 133 backfills the loot pile items and refuses an id a bag holds as well\n";
 

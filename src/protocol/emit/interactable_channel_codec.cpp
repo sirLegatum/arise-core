@@ -2,6 +2,8 @@
 // The header's own file comment explains the thing.
 #include "protocol/emit/interactable_channel_codec.h"
 
+#include "world/game_clock.h"
+
 namespace aoc::protocol::emit {
 
 BunchWriter InteractableChannelCodec::ic_channel_start(const FIntrepidNetworkGUID& ic_guid,
@@ -121,6 +123,8 @@ BunchWriter InteractableChannelCodec::channeling(uint64_t component_guid, uint32
         body.write_uint8(kInteractableComponentChannelType); // Type: always INTERACTABLE_COMPONENT
         body.write_uint8(status);
         body.write_uint16(0); // InteractableComponentZoneID: unevidenced non-zero
+        // ClockSeconds: the synchronized clock, as the client states it.
+        if (clock_seconds) clock_seconds = aoc::world::GameClock::to_client(*clock_seconds);
         write_slot(body, clock_seconds, write_double);
         write_slot(body, duration_seconds, write_float);
         write_slot(body, tool_item_id, [](BunchWriter& out, int64_t v) { out.write_uint64(static_cast<uint64_t>(v)); });

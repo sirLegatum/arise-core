@@ -8,6 +8,7 @@
 #include "net/npc/npc_emitter.h"
 #include "protocol/emit/lingering_effect_codec.h"
 #include "protocol/emit/package_map_exporter.h"
+#include "world/game_clock.h"
 
 #include <cmath>
 #include <memory>
@@ -36,7 +37,7 @@ void write_participant(BunchWriter& out, uint32_t first, const DuelParticipantSt
         out.write_uint32(who.character[part]);
     }
     out.write_sip(first + 5);
-    out.write_double(who.exit_radius_timestamp);
+    out.write_double(aoc::world::GameClock::to_client(who.exit_radius_timestamp));
 }
 
 }  // namespace
@@ -84,7 +85,7 @@ BunchWriter DuelCenterEmitter::sync_begin_time(double seconds) {
     BunchWriter stream;
     stream.write_bit(0);  // no checksum
     stream.write_sip(kSyncBeginTime);
-    stream.write_double(seconds);
+    stream.write_double(aoc::world::GameClock::to_client(seconds));
     stream.write_sip(0);
     return protocol::emit::LingeringEffectCodec::actor_block(stream);
 }

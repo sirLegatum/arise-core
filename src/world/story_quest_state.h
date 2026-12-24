@@ -1695,17 +1695,6 @@ inline std::optional<std::vector<std::pair<std::string, uint32_t>>> story_turn_i
 
 // ---- the store's shape (storage/postgres/story_quest_store.h) ------------------------------------------
 
-/// A stored quest's times on the synchronized clock (world/game_clock.h): a
-/// row written before migration 46 holds Unix seconds in started_at,
-/// completed_at and each objective's started_at, and GameClock::from_unix
-/// moves them as the row is read. A time already on that clock, a
-/// completed_at of 0 and an objective's -1 (never activated) stay as they are.
-inline void story_quest_times_from_unix(StoryQuestInstance& q) {
-    q.started_at = GameClock::from_unix(q.started_at);
-    q.completed_at = GameClock::from_unix(q.completed_at);
-    for (auto& objective : q.objectives) objective.started_at = GameClock::from_unix(objective.started_at);
-}
-
 /// The objectives column: the objectives as an array -- or, once the quest
 /// has variables of its own (IncrementQuestVariable), {"objectives": [...],
 /// "variables": {...}}, so a quest without any is stored as it always was.

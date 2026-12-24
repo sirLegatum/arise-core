@@ -150,7 +150,7 @@ int main() {
             live.session().exec("insert into character_currencies (character_id, currency_def, amount)"
                                 " values ('old', 6133267562186350592, 50)");
             const auto version = apply_schema(live);
-            check(version == 232, "apply_schema ends at 232, got " + std::to_string(version));
+            check(version == 233, "apply_schema ends at 233, got " + std::to_string(version));
             check(live.session().exec("select count(distinct (n.nspname, p.proname)) from pg_proc p join pg_namespace n on n.oid = p.pronamespace"
                                       " where (n.nspname, p.proname) in (('economy', 'adjust'), ('item', 'replace_inventory'))")
                           .integer(0, 0) == 2,

@@ -47,6 +47,7 @@
 // So EffectId .. SourceNode is what replicates, and it is all
 // `EffectInstanceCodec::write_item` writes.
 #include "protocol/emit/bunch_writer.h"
+#include "world/game_clock.h"
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -176,7 +177,7 @@ public:
     static void write_item(BunchWriter& out, const EffectInstance& effect) {
         out.write_uint64(static_cast<uint64_t>(effect.instance_id)); // EffectId
         out.write_uint64(effect.record_id);                          // EffectGUID
-        out.write_double(wire_start_time(effect.start_time, effect.duration)); // StartTime
+        out.write_double(aoc::world::GameClock::to_client(wire_start_time(effect.start_time, effect.duration))); // StartTime
         out.write_float(effect.duration);                            // Duration
         out.write_float(effect.tick_time);                           // TickTime
         out.write_int32(effect.stacks);                              // CurrentStacks

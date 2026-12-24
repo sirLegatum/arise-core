@@ -1,6 +1,7 @@
 // Holds the bodies moved out of crowd_control_state_codec.h.
 // The header's own file comment explains the thing.
 #include "protocol/emit/crowd_control_state_codec.h"
+#include "world/game_clock.h"
 
 #include <algorithm>
 #include <stdexcept>
@@ -55,11 +56,11 @@ BunchWriter CrowdControlStateCodec::properties(const CrowdControlState& state) {
         body.write_sip(kRecordToAnimate);
         body.write_uint64(static_cast<uint64_t>(state.record_to_animate));
         body.write_sip(kSyncStartAnimTime);
-        body.write_double(state.sync_start);
+        body.write_double(aoc::world::GameClock::to_client(state.sync_start));
         body.write_sip(kDuration);
         body.write_float(state.duration);
         body.write_sip(kEndAnimTime);
-        body.write_double(state.end_anim_time);
+        body.write_double(aoc::world::GameClock::to_client(state.end_anim_time));
         body.write_sip(0);   // the property terminator
         return body;
 }
@@ -83,7 +84,7 @@ BunchWriter CrowdControlStateCodec::displacement_properties(uint8_t status_flags
         body.write_uint32(state.source_guid[word]);
     }
     body.write_sip(kSyncStartPushTime);
-    body.write_double(state.sync_start);
+    body.write_double(aoc::world::GameClock::to_client(state.sync_start));
     body.write_sip(kInitialOriginRotation);
     for (const auto coordinate : state.origin_rotation_xyz) body.write_double(coordinate);
     body.write_sip(kInitialOriginTranslation);

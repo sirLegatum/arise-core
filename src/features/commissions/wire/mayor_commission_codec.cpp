@@ -2,6 +2,7 @@
 
 #include "protocol/emit/rpc_parameters.h"
 #include "protocol/wire/ue5_primitives.h"
+#include "world/game_clock.h"
 
 #include <limits>
 #include <stdexcept>
@@ -114,7 +115,7 @@ BunchWriter MayorCommissionCodec::hand_reply(const NodeMayorCommissionData& data
         for (const auto& active : data.active) {
             write_guid(w, active.instance_guid);
             w.write_uint64(active.record);
-            w.write_uint64(static_cast<uint64_t>(active.expiration_time));
+            w.write_uint64(static_cast<uint64_t>(aoc::world::GameClock::to_client_whole(active.expiration_time)));
             w.write_uint64(active.target_node);
             write_count(w, active.characters_completed.size(), 0xFFFF);
             for (const auto& character : active.characters_completed) write_guid(w, character);
@@ -125,7 +126,7 @@ BunchWriter MayorCommissionCodec::hand_reply(const NodeMayorCommissionData& data
         write_count(w, data.cooling.size(), 0xFFFF);
         for (const auto& cooling : data.cooling) {
             w.write_uint64(cooling.record);
-            w.write_uint64(static_cast<uint64_t>(cooling.cooldown_time_end));
+            w.write_uint64(static_cast<uint64_t>(aoc::world::GameClock::to_client_whole(cooling.cooldown_time_end)));
             w.write_bit(cooling.completed);
             w.write_bit(cooling.acknowledged);
         }
@@ -152,7 +153,7 @@ std::optional<NodeMayorCommissionData> MayorCommissionCodec::read_hand_reply(con
             MayorActiveCommission entry;
             entry.instance_guid = in.guid();
             entry.record = in.bits(64);
-            entry.expiration_time = static_cast<int64_t>(in.bits(64));
+            entry.expiration_time = aoc::world::GameClock::from_client_whole(static_cast<int64_t>(in.bits(64)));
             entry.target_node = in.bits(64);
             const auto characters = in.count(16, kGuidBits);
             for (size_t c = 0; c < characters; ++c) entry.characters_completed.push_back(in.guid());
@@ -165,7 +166,7 @@ std::optional<NodeMayorCommissionData> MayorCommissionCodec::read_hand_reply(con
         for (size_t i = 0; i < cooling; ++i) {
             MayorCoolingCommission entry;
             entry.record = in.bits(64);
-            entry.cooldown_time_end = static_cast<int64_t>(in.bits(64));
+            entry.cooldown_time_end = aoc::world::GameClock::from_client_whole(static_cast<int64_t>(in.bits(64)));
             entry.completed = in.bits(1) != 0;
             entry.acknowledged = in.bits(1) != 0;
             out.cooling.push_back(entry);
@@ -189,7 +190,7 @@ BunchWriter MayorCommissionCodec::commission_list(int64_t node, const std::vecto
                    w.write_bit(c.supercharged);
                    w.write_int32(c.completions);
                    w.write_bit(c.player_already_completed);
-                   w.write_uint64(static_cast<uint64_t>(c.expiration));
+                   w.write_uint64(static_cast<uint64_t>(aoc::world::GameClock::to_client_whole(c.expiration)));
                    write_reward(w, c.reward);
                })
         .int64(static_cast<uint64_t>(node));
@@ -210,7 +211,7 @@ std::optional<MayoralCommissionList> MayorCommissionCodec::read_commission_list(
                 c.supercharged = in.bits(1) != 0;
                 c.completions = static_cast<int32_t>(in.bits(32));
                 c.player_already_completed = in.bits(1) != 0;
-                c.expiration = static_cast<int64_t>(in.bits(64));
+                c.expiration = aoc::world::GameClock::from_client_whole(static_cast<int64_t>(in.bits(64)));
                 c.reward = read_reward(in);
                 out.commissions.push_back(std::move(c));
             }

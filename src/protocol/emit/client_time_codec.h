@@ -29,8 +29,9 @@
 // that value, whatever was held before (docs/time-of-day.md). A fresh client
 // starts every clock at 9115200 -- exactly 105.5 days, compiled into its game
 // instance's constructor (protocol-ref), 12:00 on the sky -- so a clock this
-// server states has to start above that and never go back. Seconds since the
-// Unix epoch less GameClock's epoch does both, across a server restart too.
+// server states has to start above that. GameClock starts at 1e7 with every
+// server start and so goes back across a restart; the login send is doubled
+// for that (send_client_time).
 //
 // **Every send writes both clocks.** So the synchronized parameter is always
 // the server's clock at the moment of the send, never a stored value: a stale

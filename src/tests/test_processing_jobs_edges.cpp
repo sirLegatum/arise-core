@@ -7,6 +7,7 @@
 #include "world/processing_jobs.h"
 #include "protocol/emit/bunch_writer.h"
 #include "protocol/wire/ue5_primitives.h"
+#include "world/game_clock.h"
 #include "world/recipe_craft.h"
 #include <nlohmann/json.hpp>
 #include <bit>
@@ -50,7 +51,8 @@ void verify_state_wire_encoding(const StationCraftItemState& state) {
 
     assert((ue5::read_bits(data, len, at, 64) == state.recipe));
     assert((ue5::read_bits(data, len, at, 64) == state.sub_recipe));
-    assert((std::bit_cast<double>(ue5::read_bits(data, len, at, 64)) == state.start_time));
+    // StartTime on the client's clock (GameClock::to_client).
+    assert((std::bit_cast<double>(ue5::read_bits(data, len, at, 64)) == GameClock::to_client(state.start_time)));
     assert((std::bit_cast<float>(static_cast<uint32_t>(ue5::read_bits(data, len, at, 32))) == state.duration));
     assert((static_cast<int32_t>(ue5::read_bits(data, len, at, 32)) == state.quantity));
 
@@ -215,32 +217,6 @@ int main() {
     assert((job.seconds_left(130.0) == 0.0));
     assert((job.seconds_left(130.001) == 0.0));
     assert((job.seconds_left(150.0) == 0.0));
-
-    // ---- 3. processing_job_times_from_unix boundary at kUnixFloor (1e9) ----------------------------------
-    // Above kUnixFloor: shifted by kEpoch
-    constexpr double kEpoch = static_cast<double>(aoc::world::GameClock::kEpoch);
-    ProcessingJob unix_job1;
-    unix_job1.start_time = kEpoch + 5000.0;
-    processing_job_times_from_unix(unix_job1);
-    assert((unix_job1.start_time == 5000.0));
-
-    // Just above kUnixFloor: 1e9 + 1 moves to negative synchronized offset
-    ProcessingJob unix_job2;
-    unix_job2.start_time = 1'000'000'001.0;
-    processing_job_times_from_unix(unix_job2);
-    assert((unix_job2.start_time == 1'000'000'001.0 - kEpoch));
-
-    // Exactly at kUnixFloor: not strictly greater than kUnixFloor, remains unchanged
-    ProcessingJob unix_job3;
-    unix_job3.start_time = 1'000'000'000.0;
-    processing_job_times_from_unix(unix_job3);
-    assert((unix_job3.start_time == 1'000'000'000.0));
-
-    // Below kUnixFloor: already synchronized seconds, remains unchanged
-    ProcessingJob unix_job4;
-    unix_job4.start_time = 5000.0;
-    processing_job_times_from_unix(unix_job4);
-    assert((unix_job4.start_time == 5000.0));
 
     // ---- 4. processing_station_key formatting -----------------------------------------------------------
     // Non-zero spawn record formatted as %#llx

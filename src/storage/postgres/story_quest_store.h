@@ -9,10 +9,7 @@
 //
 // The objectives and the rolled reward are jsonb in the state module's own
 // shape (story_objectives_json, story_reward_json); the GUIDs are FGuids as
-// 32 hex digits; the times the synchronized clock's seconds
-// (world/game_clock.h). A time still stored as Unix seconds (written before
-// migration 46) is moved onto that clock as it is read
-// (story_quest_times_from_unix).
+// 32 hex digits; the times Unix seconds (world/game_clock.h; migration 233).
 #include "storage/postgres/connection.h"
 #include "world/game_clock.h"
 #include "world/story_quest_state.h"
@@ -73,7 +70,6 @@ public:
             } catch (const std::exception& ex) {
                 throw DatabaseError(std::string("A stored story quest does not read: ") + ex.what());
             }
-            aoc::world::story_quest_times_from_unix(q);
             out.quests.push_back(std::move(q));
         }
         const auto vars = session.exec(

@@ -318,7 +318,7 @@ void migration_74(Database& database) {
         database.session().exec("insert into player.characters (id, name, world_id, account) values ($1, 'Twin', 'w', $2)", {id, owner});
     check(count(database, "select count(*) from player.characters where account_id is null") == 3, "(a) 73 leaves later rows without an owner");
 
-    check(aoc::storage::pg::apply_schema(database) == 232, "(a) the full list takes the database to 232");
+    check(aoc::storage::pg::apply_schema(database) == 233, "(a) the full list takes the database to 233");
     check(count(database, "select count(*) from player.characters where id like 'm74_%' and account_id = '00000000-0000-0000-0000-000000000001'") == 3,
           "(a) every row without an owner becomes the development account's, whatever its old text said");
     check(count(database, "select count(*) from information_schema.columns where table_schema = 'player' and table_name = 'characters'"
@@ -343,7 +343,7 @@ void migration_74(Database& database) {
     database.session().exec("insert into player.characters (id, name, world_id, account_id) values ('m74_c', 'zED', 'other', '00000000-0000-0000-0000-0000000000c2')");
     database.session().exec("insert into player.characters (id, name, world_id) values ('m74_d', 'Zed', 'w')");   // the development account: exempt
     check(count(database, "select count(*) from player.characters where lower(name) = 'zed'") == 3, "(a) another world and the development account may repeat it");
-    check(aoc::storage::pg::apply_schema(database) == 232, "(a) applying again changes nothing");
+    check(aoc::storage::pg::apply_schema(database) == 233, "(a) applying again changes nothing");
     database.session().exec("delete from player.characters");
     database.session().exec("delete from account.accounts where username in ('Mig_One', 'Mig_Two')");
     std::cout << "  [ok] (a) migration 74: backfill, NOT NULL, old column gone, name unique per world, dev rows exempt\n";

@@ -476,7 +476,7 @@ int main() {
         old.session().exec("insert into loot_piles (id, character_id, x, y, z, expires_at) values ('pile-old', $1, 1, 2, 3, now() + interval '5 minutes')", {owner});
         old.session().exec("insert into loot_pile_items (pile_id, slot, instance_id, item_id, variation_id, quantity, quality)"
                            " values ('pile-old', 0, 'inst-old', 7, 0, 3, 50)");
-        assert(apply_schema(old) == 232);
+        assert(apply_schema(old) == 233);
         const auto rows = LootPileStore(old).load();
         assert(rows.size() == 1 && rows[0].id == "pile-old");
         assert(rows[0].pile.kind() == aoc::world::LootPileKind::Ordinary && rows[0].pile.owner_name().empty() && rows[0].yaw == 0 && !rows[0].pile.owner_corrupted());

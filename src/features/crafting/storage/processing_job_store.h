@@ -101,14 +101,21 @@ struct ProcessingJobRecord {
 class ProcessingJobStore {
 public:
     /// The encoding `state` is stored in (migration 18, `processing_jobs.format`): 1 = CraftItemStateCodec::write_state
-    /// with the rolls always written; 2 = the same, its start_time on the synchronized clock of aoc::world::GameClock
-    /// (format 1 held Unix seconds; load converts a format-1 row and writes it back as 2, migration 19 converts the
-    /// `effective_start` column). Bump it with a codec change that old rows do not survive.
-    /// A format-2 state may be followed, from its next whole byte, by the job's base output (`encode_state`): a row
-    /// without it reads as before, and a server that knows nothing of it stops reading at the state's end, so neither
-    /// side needs a bump.
-    static constexpr int kStateFormat = 2;
+    /// with the rolls always written, its start_time in Unix seconds; 2 = the same, its start_time Unix seconds less
+    /// kFixedEpoch; 3 = the same, its start_time in Unix seconds again (migration 233 moved every stored time
+    /// to Unix, `effective_start` included). load reads all three and writes a format 1 or 2 row back as 3. Bump it with
+    /// a codec change that old rows do not survive.
+    /// A state of format 2 or later may be followed, from its next whole byte, by the job's base output (`encode_state`):
+    /// a row without it reads as before, and a server that knows nothing of it stops reading at the state's end, so
+    /// neither side needs a bump.
+    static constexpr int kStateFormat = 3;
+    static constexpr int kFixedEpochStateFormat = 2;
     static constexpr int kUnixStateFormat = 1;
+    /// What format 2 subtracted from Unix time: the synchronized clock's fixed epoch between migrations 232 and 233.
+    static constexpr int64_t kFixedEpoch = 1'788'200'000;
+    /// How far migration 232 had moved that epoch: a format-2 state written before it is on kFixedEpoch less this, since
+    /// 232 shifted the `effective_start` column but cannot reach the queue time packed into the bytea (#2097).
+    static constexpr double kReepoch232Shift = 7'200'000.0;
     /// The tag byte that opens the base output after the state: then the item (u64) and the quality (u32), little-endian.
     static constexpr uint8_t kBaseTag = 1;
 
@@ -119,15 +126,11 @@ public:
     /// base output. Throws on text that is not a bytea or a state that does not decode.
     static std::pair<aoc::protocol::emit::CraftItemState, std::optional<ProcessingJobBase>> decode_state(const std::string& text);
 
-    /// Migration 232 moved GameClock::kEpoch by this many seconds and shifted the `effective_start` column back by it, but
-    /// cannot reach the queue time packed into the `state` bytea (#2097).
-    static constexpr double kReepoch232Shift = 7'200'000.0;
-    /// The queue time a format-2 row's blob should hold when it is still on the pre-232 epoch, else none.
+    /// A format-2 state's queue time in Unix seconds, `effective_start` being the row's column (Unix since migration 233).
     /// effective_start is max(queue time, the previous job's end), so the queue time is never later than it, except by
-    /// up to a duration that `!finishjobs` (effective_start moved back by the duration) leaves. A blob queue time more
-    /// than half the shift past effective_start is therefore the old epoch's, and the exact shift restores it.
-    /// `load` saves the result, so the gap is gone and a row is converted once.
-    static std::optional<double> reepoched_queue_time(double queue_time, double effective_start);
+    /// up to a duration that `!finishjobs` (effective_start moved back by the duration) leaves. One that would come out
+    /// more than half of 232's shift past effective_start is therefore from before 232. 0 (unset) stays 0.
+    static double unix_queue_time(double queue_time, double effective_start);
 
     explicit ProcessingJobStore(Database& database) : database_(database) {}
 

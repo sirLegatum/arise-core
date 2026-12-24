@@ -39,6 +39,7 @@
 #include "protocol/emit/bunch_writer.h"
 #include "protocol/emit/intrepid_netguid.h"
 #include "protocol/emit/item_instance_codec.h"
+#include "world/game_clock.h"
 #include "protocol/emit/item_storage_event_codec.h"
 #include "protocol/wire/ue5_primitives.h"
 
@@ -210,7 +211,7 @@ public:
     static void write_state(BunchWriter& out, const StationCraftItemState& state) {
         out.write_uint64(state.recipe);
         out.write_uint64(state.sub_recipe);
-        out.write_uint64(std::bit_cast<uint64_t>(state.start_time));
+        out.write_uint64(std::bit_cast<uint64_t>(aoc::world::GameClock::to_client(state.start_time)));
         out.write_uint32(std::bit_cast<uint32_t>(state.duration));
         out.write_int32(state.quantity);
         for (const auto* list : {&state.general, &state.flexible}) {
@@ -255,7 +256,7 @@ public:
         if (!recipe || !sub || !start || !duration || !quantity) return std::nullopt;
         state.recipe = *recipe;
         state.sub_recipe = *sub;
-        state.start_time = std::bit_cast<double>(*start);
+        state.start_time = aoc::world::GameClock::from_client(std::bit_cast<double>(*start));
         state.duration = std::bit_cast<float>(static_cast<uint32_t>(*duration));
         state.quantity = static_cast<int32_t>(static_cast<uint32_t>(*quantity));
         for (auto* list : {&state.general, &state.flexible}) {

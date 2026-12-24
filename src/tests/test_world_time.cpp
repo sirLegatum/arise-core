@@ -78,15 +78,16 @@ int main() {
 
     // ---- The world clock's base: deterministic, growing, above the client's default, below 2^31 ---------------
     {
-        const double sync = 9.78e6;   // GameClock on 2026-09-30
+        const double sync = tod::kCountsFrom + 9.78e6;   // GameClock on 2026-09-30
         const double base = tod::base_at(sync, retail);
         assert(base > tod::kClientDefault + 9.0 * 30 * 86400);   // a month of client uptime at 9x
         assert(base < tod::kInt32Limit);
         assert(tod::base_at(sync, retail) == base);
         assert(tod::base_at(sync + 1, retail) > base);
-        // At the defaults a game day is 12000 real seconds, so sync 0 is 00:00 and every 12000 s is a day.
+        // At the defaults a game day is 12000 real seconds, so kCountsFrom is 00:00 and every 12000 s is a day.
+        assert(tod::base_at(tod::kCountsFrom, retail) == tod::kBase);
         assert(tod::base_at(0, retail) == tod::kBase);
-        assert(near(tod::base_at(12000.0 * 833, retail), tod::kBase + 833 * tod::kDay, 1e-3));
+        assert(near(tod::base_at(tod::kCountsFrom + 12000.0 * 833, retail), tod::kBase + 833 * tod::kDay, 1e-3));
         // Eight years on, still below 2^31 (at 7.2 game days a real day it is reached in about 8.7).
         assert(tod::base_at(sync + 8 * 365.0 * 86400, retail) < tod::kInt32Limit);
         // A frozen rate is no clock to count from: the defaults stand in.
@@ -390,12 +391,10 @@ int main() {
 
     // ---- One clock for every zone, instance and process; a restart carries on ------------------------------------
     {
-        // The world clock is a pure function of the synchronized clock (wall-clock Unix time less a fixed epoch,
-        // world/game_clock.h) and the rates: nothing a zone, an instance, a process or a run adds to it.
+        // The world clock is a pure function of the synchronized clock (wall-clock Unix time, world/game_clock.h) and the rates: nothing a zone, an instance, a process or a run adds to it.
         const TimeRates rates = WorldTimeSettings{}.rates();
         const double sync = aoc::world::GameClock::seconds();
-        assert(near(sync, std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count() -
-                              static_cast<double>(aoc::world::GameClock::kEpoch), 1.0));
+        assert(near(sync, std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(), 1.0));
         // Two clients in different zones are told the world clock at their own login instants: each reads the same
         // curve, so the one who logs in later is told what the one before has been counting to.
         const WorldTime world(tod::base_at(sync, rates), sync, rates);
@@ -431,6 +430,6 @@ int main() {
     }
 
     std::cout << "world time: a game day is " << tod::real_day(retail) << " real s; base now "
-              << tod::clock_text(tod::base_at(9.78e6, retail)) << "\n";
+              << tod::clock_text(tod::base_at(tod::kCountsFrom + 9.78e6, retail)) << "\n";
     return 0;
 }

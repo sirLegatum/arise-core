@@ -1568,15 +1568,14 @@ create table if not exists quest.character_quest_variables (
         // 0x5429e4be54e80001 Node_Currency_Def, ...) is below 2^63, the
         // bigint's range; a zero is not copied ("No row is 0").
         //
-        // The clock: aoc::world::GameClock is Unix time less 1781000000
-        // (kEpoch); develop's 19 moved its own tables, this moves 43, 44 and
+        // The clock: aoc::world::GameClock was Unix time less 1781000000
+        // (until migration 233); develop's 19 moved its own tables, this moves 43, 44 and
         // 45's -- the processing jobs' start_time, the commissions'
         // accepted_at/completed_at, the story quests' started_at/completed_at
         // and each objective's started_at inside the objectives jsonb (both
         // shapes story_objectives_json has written: {"objectives": [...],
         // "variables": {...}} and the older bare array). `> 1000000000`
-        // (GameClock::kUnixFloor) leaves 0, null and an already converted
-        // value alone, as GameClock::from_unix does for a loaded time.
+        // leaves 0, null and an already converted value alone.
         // commodity_turn_ins (42) counts UTC day numbers off system_clock and
         // does not move.
         {46, "playtest's wallet rows and stored times move onto develop's",
@@ -16640,6 +16639,98 @@ update node.freehold_plants
 update player.character_home
    set respawn_used_at = respawn_used_at - 7200000
  where respawn_used_at > 7200000 and respawn_used_at <= 1000000000;
+)SQL"},
+        // 233: stored times move from the synchronized clock to Unix seconds, for good. The client's float cast of an absolute
+        // time is exact only below 2^24, which the clock (aoc::world::GameClock) passes a few months after any fixed epoch:
+        // 232 moved the epoch once, and would be needed again in March 2027. The server now keeps Unix time and the codecs
+        // state it on a client clock whose epoch is chosen as the server starts (GameClock::to_client), so no stored time has
+        // to move again. This adds 232's epoch back to every column 232 moved, and to the two times inside jsonb it did not
+        // reach (a treasure pile's expires_at, a node relic's expiration), which may still count from the epoch before it.
+        // Only values above 0 and below 1e9 move: 0 and -1 are a store's "never" and "not yet", and a value above is already
+        // Unix. A time from before 2026-08-31 was too small for 232 to move, and nothing tells it from a moved one: it comes
+        // out up to 7200000 s late, still before 2026-11-23, so what it timed stays over. The processing-job state blob's
+        // start_time is converted in code (ProcessingJobStore::load, format 2 -> 3). Tables already on Unix time (elections,
+        // wars, guilds, buy orders, the marketplace, mail, population respawns, maintenance) do not move.
+        {233, "stored times move from the synchronized clock to Unix seconds",
+         R"SQL(
+update node.node_plots set building_phase_end = building_phase_end + 1788200000 where building_phase_end > 0 and building_phase_end < 1000000000;
+update node.node_plots set expansion_phase_end = expansion_phase_end + 1788200000 where expansion_phase_end > 0 and expansion_phase_end < 1000000000;
+update node.node_mayor_commission_hands set refilled_at = refilled_at + 1788200000 where refilled_at > 0 and refilled_at < 1000000000;
+update node.node_mayor_commissions set "time" = "time" + 1788200000 where "time" > 0 and "time" < 1000000000;
+
+update craft.processing_jobs set effective_start = effective_start + 1788200000 where effective_start > 0 and effective_start < 1000000000;
+update craft.character_processing_jobs set start_time = start_time + 1788200000 where start_time > 0 and start_time < 1000000000;
+
+update quest.character_quests set accepted_at = accepted_at + 1788200000 where accepted_at > 0 and accepted_at < 1000000000;
+update quest.character_quests set completed_at = completed_at + 1788200000 where completed_at > 0 and completed_at < 1000000000;
+update quest.character_quests set next_started_at = next_started_at + 1788200000 where next_started_at > 0 and next_started_at < 1000000000;
+update quest.character_story_quests set started_at = started_at + 1788200000 where started_at > 0 and started_at < 1000000000;
+update quest.character_story_quests set completed_at = completed_at + 1788200000 where completed_at > 0 and completed_at < 1000000000;
+-- Each objective's started_at, in both shapes story_objectives_json writes: a bare array, or an envelope object.
+update quest.character_story_quests q
+   set objectives = (
+         select coalesce(jsonb_agg(case when jsonb_typeof(o->'started_at') = 'number'
+                                             and (o->>'started_at')::double precision > 0
+                                             and (o->>'started_at')::double precision < 1000000000
+                                        then jsonb_set(o, '{started_at}', to_jsonb((o->>'started_at')::double precision + 1788200000))
+                                        else o end order by ord), '[]'::jsonb)
+           from jsonb_array_elements(q.objectives) with ordinality as t(o, ord))
+ where jsonb_typeof(q.objectives) = 'array';
+update quest.character_story_quests q
+   set objectives = jsonb_set(q.objectives, '{objectives}', (
+         select coalesce(jsonb_agg(case when jsonb_typeof(o->'started_at') = 'number'
+                                             and (o->>'started_at')::double precision > 0
+                                             and (o->>'started_at')::double precision < 1000000000
+                                        then jsonb_set(o, '{started_at}', to_jsonb((o->>'started_at')::double precision + 1788200000))
+                                        else o end order by ord), '[]'::jsonb)
+           from jsonb_array_elements(q.objectives->'objectives') with ordinality as t(o, ord)))
+ where jsonb_typeof(q.objectives) = 'object' and jsonb_typeof(q.objectives->'objectives') = 'array';
+-- A treasure hunt's pile receipt (story_treasure_json): its expires_at. 232 left it alone, so one written before 232 still
+-- counts from 1781000000. The pile lives minutes from the row's completed_at (Unix by the statement above), so an expiry that
+-- would come out more than half of 232's shift after it is one of those.
+update quest.character_story_quests q
+   set objectives = jsonb_set(q.objectives, '{treasure,pile,expires_at}',
+                              to_jsonb((q.objectives #>> '{treasure,pile,expires_at}')::double precision +
+                                       case when (q.objectives #>> '{treasure,pile,expires_at}')::double precision + 1788200000
+                                                 > q.completed_at + 3600000 then 1781000000 else 1788200000 end))
+ where jsonb_typeof(q.objectives) = 'object' and jsonb_typeof(q.objectives #> '{treasure,pile,expires_at}') = 'number'
+   and (q.objectives #>> '{treasure,pile,expires_at}')::double precision > 0
+   and (q.objectives #>> '{treasure,pile,expires_at}')::double precision < 1000000000;
+update quest.character_destinies set started_at = started_at + 1788200000 where started_at > 0 and started_at < 1000000000;
+update quest.character_destinies
+   set milestone_at = array(select case when m > 0 and m < 1000000000 then m + 1788200000 else m end
+                              from unnest(milestone_at) with ordinality as t(m, ord) order by ord)
+ where cardinality(milestone_at) > 0;
+update quest.character_destiny_tasks set completed_at = completed_at + 1788200000 where completed_at > 0 and completed_at < 1000000000;
+
+update item.stabled_ships set created_at = created_at + 1788200000 where created_at > 0 and created_at < 1000000000;
+update item.stabled_ships set updated_at = updated_at + 1788200000 where updated_at > 0 and updated_at < 1000000000;
+update item.stabled_ships set sunk_at = sunk_at + 1788200000 where sunk_at > 0 and sunk_at < 1000000000;
+update player.character_home set respawn_used_at = respawn_used_at + 1788200000 where respawn_used_at > 0 and respawn_used_at < 1000000000;
+-- Each node relic's relic_expiration_in_sync_time (node_relic_store.cpp). 232 left it alone and no server code sets it, so
+-- a value there was written before 232 and counts from 1781000000.
+update node.relic_nodes n
+   set relics = (
+         select coalesce(jsonb_agg(case when jsonb_typeof(r->'relic_expiration_in_sync_time') = 'number'
+                                             and (r->>'relic_expiration_in_sync_time')::double precision > 0
+                                             and (r->>'relic_expiration_in_sync_time')::double precision < 1000000000
+                                        then jsonb_set(r, '{relic_expiration_in_sync_time}',
+                                                       to_jsonb((r->>'relic_expiration_in_sync_time')::double precision + 1781000000))
+                                        else r end order by ord), '[]'::jsonb)
+           from jsonb_array_elements(n.relics) with ordinality as t(r, ord))
+ where jsonb_array_length(n.relics) > 0;
+
+-- The timers written through to_timestamp() and read through extract(epoch from ...): from 1970 dates to real ones.
+update world.gatherable_spawn_rows set due_at = to_timestamp(extract(epoch from due_at) + 1788200000)
+ where extract(epoch from due_at) > 0 and extract(epoch from due_at) < 1000000000;
+update world.gatherable_spawns set remove_at = to_timestamp(extract(epoch from remove_at) + 1788200000)
+ where extract(epoch from remove_at) > 0 and extract(epoch from remove_at) < 1000000000;
+update world.gatherable_spawns set replace_at = to_timestamp(extract(epoch from replace_at) + 1788200000)
+ where extract(epoch from replace_at) > 0 and extract(epoch from replace_at) < 1000000000;
+update player.stabled_vehicles set deploy_due_at = to_timestamp(extract(epoch from deploy_due_at) + 1788200000)
+ where extract(epoch from deploy_due_at) > 0 and extract(epoch from deploy_due_at) < 1000000000;
+update node.freehold_plants set planted_at = to_timestamp(extract(epoch from planted_at) + 1788200000)
+ where extract(epoch from planted_at) > 0 and extract(epoch from planted_at) < 1000000000;
 )SQL"},
     };
     return all;

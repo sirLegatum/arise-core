@@ -1,42 +1,69 @@
 #pragma once
-// The server's synchronized clock: the one every absolute time stated to a client (ClientSetTime, cooldowns,
-// gathering and spawn timers, plot phase ends, processing jobs) is read on, and every stored one persisted on.
+// The server's synchronized clock: Unix seconds, the one every absolute time on the server (cooldowns, gathering and
+// spawn timers, plot phase ends, processing jobs, quests) is read on and every stored one persisted on (migration 233).
+// The client reads these times on its own clock and casts them to float, so the codecs state them with to_client.
 // docs/cooldown-clock.md "The server's clock (2026-09-30)", probe P1 (docs/crafting-wire.md "Probe P1").
+#include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 
 namespace aoc::world {
 
 class GameClock {
 public:
-    /// Unix seconds subtracted from the system clock, so the value sits in retail's range (ClientSetTime captured
-    /// at 13900654.506 and 14231723.571, crafting captures; P1.md "Retail clock") and stays exact in a float, which the
-    /// client's processing entry casts StartTime + Duration to (P1.md, protocol-ref). Above the 9115200 the client
-    /// starts its instance clock at (compiled in, protocol-ref), and above a day of client uptime on top of it,
-    /// because the client keeps max(previous, current) and holds off a ClientSetTime below it -- for one send:
-    /// the guard is one send deep, so every send must carry this clock as it is then, never a stored value
-    /// (docs/cooldown-clock.md "Where the instance clock comes from"). Originally 1781000000 (2026-06-09), which
-    /// crossed 2^24 = 16777216 on 2026-12-20; re-epoched by +7200000 s (exact multiple of 3600 s so kEpoch mod 3600
-    /// stays 800) to 1788200000 (2026-08-31T15:33:20Z) alongside migration 232, reading ~9.59e6 on 2026-12-20.
-    /// The sky's game clock is separate: world/world_time.h, docs/time-of-day.md.
-    // ponytail: the value reaches 2^24 = 16777216 around 2027-03-14; from then a float consumer loses sub-2 s
-    // precision. Upgrade: re-epoch (a larger kEpoch) plus a migration of every stored time by the difference,
-    // the way migrations 19 and 232 moved stored values.
-    static constexpr int64_t kEpoch = 1'788'200'000;
+    /// What the client's clock reads when the process starts. The client casts absolute times to float, exact to the
+    /// second only below 2^24 = 16777216, and starts its own instance clock at 9115200 (protocol-ref). Starting at 1e7
+    /// keeps the client's clock exact for about 78 days of uptime. A restart moves it back; the login ClientSetTime is
+    /// sent twice so the client's max(previous, current) guard does not hold the lower value off (send_client_time).
+    static constexpr double kStartValue = 10'000'000.0;
 
-    /// A stored time above this is still a Unix value (1e9 is 2001; the clock's own range tops out near 1.7e7),
-    /// so the storage migration and the format-1 job loader leave anything below it alone.
-    static constexpr double kUnixFloor = 1'000'000'000.0;
-
-    /// Seconds now on the synchronized clock.
+    /// Seconds now: Unix time.
     static double seconds() {
-        return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count() -
-               static_cast<double>(kEpoch);
+        return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
     }
 
-    /// A stored Unix-epoch time on the synchronized clock; a value that is not a Unix time (already converted, or 0) is returned as is.
-    /// Migration 19's SQL does the same for columns (schema.h).
-    static double from_unix(double stored) { return stored > kUnixFloor ? stored - static_cast<double>(kEpoch) : stored; }
+    /// Unix seconds subtracted on the way to the client: whole seconds, fixed at first use for the life of the process.
+    static int64_t epoch() { return epoch_value().load(std::memory_order_relaxed); }
+
+    /// Tests only: fix the epoch, before anything is encoded. A test that compares an encoding with retail's captured
+    /// bytes pins it at 0, so the times it gives are the client's own clock and come out bit for bit; going through a
+    /// Unix value would round off their low bits (a 2^31 Unix time leaves 2^-22 s, retail's times carry 2^-29 s).
+    static void pin_epoch_for_tests(int64_t value) { epoch_value().store(value, std::memory_order_relaxed); }
+
+    /// The earliest time the client's clock can state: 1 s. Anything older (kStartValue seconds before boot, about
+    /// 115 days) goes out as this rather than as a negative value, so 0 and below stay free for the sentinels and
+    /// every value to_client sends comes back through from_client. The client only compares these against its own
+    /// clock, where everything that old is equally long past.
+    static constexpr double kEarliest = 1.0;
+
+    /// A time as the client's clock states it. 0 and below ("never", "not yet") pass through as they are.
+    static double to_client(double unix_seconds) {
+        if (unix_seconds <= 0.0) return unix_seconds;
+        const double client = unix_seconds - static_cast<double>(epoch());
+        return client < kEarliest ? kEarliest : client;
+    }
+
+    /// A time the client stated on its clock, as Unix seconds: to_client undone (exactly, for any time from
+    /// epoch() + kEarliest on; an older one came out as kEarliest and comes back as epoch() + kEarliest).
+    static double from_client(double client_seconds) {
+        return client_seconds > 0.0 ? client_seconds + static_cast<double>(epoch()) : client_seconds;
+    }
+
+    /// The same two for whole seconds, the int64 times the client's RPCs carry (plot phase ends, mayor commissions).
+    /// Exact: Unix seconds and the client's clock both sit far below 2^53.
+    static int64_t to_client_whole(int64_t unix_seconds) {
+        return static_cast<int64_t>(to_client(static_cast<double>(unix_seconds)));
+    }
+    static int64_t from_client_whole(int64_t client_seconds) {
+        return static_cast<int64_t>(from_client(static_cast<double>(client_seconds)));
+    }
+
+private:
+    static std::atomic<int64_t>& epoch_value() {
+        static std::atomic<int64_t> value{static_cast<int64_t>(std::floor(seconds())) - static_cast<int64_t>(kStartValue)};
+        return value;
+    }
 };
 
 }  // namespace aoc::world

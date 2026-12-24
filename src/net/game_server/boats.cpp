@@ -1250,7 +1250,7 @@ void GameServer::boat_place(ClientState& cs, const std::string& client_key, cons
     aoc::protocol::emit::DeployableCodec::ActorState actor;
     actor.owner_name = state.identity.name;
     actor.owner = out.owner;
-    actor.activation_time = static_cast<float>(std::floor(synchronized_seconds()));
+    actor.activation_time = static_cast<float>(std::floor(aoc::world::GameClock::to_client(synchronized_seconds())));
     actor.enable_zone = true;
     open_boat_deployable(cs, client_key, out, class_path, placement->target.location, placement->target.yaw, actor);
     out.spawn_at = std::chrono::steady_clock::now() + std::chrono::milliseconds(wire.spawn_delay_ms);
@@ -1480,7 +1480,7 @@ void GameServer::rowboat_deploy(ClientState& cs, const std::string& client_key, 
     DeployableCodec::ActorState actor;
     actor.owner_name = state->identity.name;
     actor.owner = out.owner;
-    actor.activation_time = static_cast<float>(std::floor(synchronized_seconds()));
+    actor.activation_time = static_cast<float>(std::floor(aoc::world::GameClock::to_client(synchronized_seconds())));
     actor.lifetime = static_cast<float>(rowboat.lifespan_s);
     actor.movement = cast.where;
     actor.movement_yaw = cast.yaw;

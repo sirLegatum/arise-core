@@ -238,7 +238,7 @@ int main() {
                            {night_id, kAnna});
         old.session().exec("select guild.bank_adjust($1, null, 'Anna', 500::bigint)", {night_id});
         old.session().exec("select guild.bank_adjust($1, null, 'Anna', -120::bigint)", {night_id});
-        assert(apply_schema(old) == 232);
+        assert(apply_schema(old) == 233);
         GuildBankStore migrated(old);
         const auto rows = migrated.ledger(night_id, 0, 8);
         assert(rows.size() == 2 && rows[0].kind == "withdraw" && rows[0].delta == -120 && rows[1].kind == "deposit" && rows[1].delta == 500);

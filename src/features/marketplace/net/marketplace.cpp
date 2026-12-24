@@ -40,10 +40,6 @@ std::string hex(const MarketplaceGuid& guid) {
 /// A 32-hex id (a character's, an instance's, a listing's) as the FGuid the wire carries; the zero guid for one that is not.
 MarketplaceGuid words_of(const std::string& id) { return emit::CharacterGuidCodec::parse(id).value_or(MarketplaceGuid{}); }
 
-/// The synchronized clock's reading of a stored Unix time: what IssueDate and ExpirationDate are stated on (the 181's IssueDate tracks
-/// the 260's second double, SEEN).
-double synchronized(double unix_seconds) { return aoc::world::GameClock::from_unix(unix_seconds); }
-
 std::string lower(std::string text) {
     for (auto& c : text) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return text;
@@ -156,8 +152,8 @@ emit::MarketplaceItemDataWire Marketplace::item_data(const MarketplaceListing& l
     out.item = std::move(item);
     out.item_name = listing.item_name;
     out.price = listing.price;
-    out.issued = synchronized(listing.issued_at);
-    out.expires = synchronized(listing.expires_at);
+    out.issued = listing.issued_at;
+    out.expires = listing.expires_at;
     out.status = static_cast<MarketplaceItemStatus>(listing.status);
     return out;
 }
@@ -168,7 +164,7 @@ emit::MarketplaceHeaderWire Marketplace::header(const MarketplaceStorefront& fro
     out.player = words_of(front.character);
     out.name = front.name;
     out.description = front.description;
-    out.issued = synchronized(front.issued_at);
+    out.issued = front.issued_at;
     out.city = false;  // bIsCityNodeHeader: 0 in 3 of 3 captured headers; its meaning is UNKNOWN
     return out;
 }

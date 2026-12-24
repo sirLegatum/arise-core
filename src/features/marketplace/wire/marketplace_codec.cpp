@@ -2,6 +2,7 @@
 
 #include "protocol/emit/chat_message_codec.h"
 #include "protocol/emit/rpc_parameters.h"
+#include "world/game_clock.h"
 #include "protocol/wire/ue5_primitives.h"
 
 #include <bit>
@@ -176,8 +177,8 @@ void put_item_data(BunchWriter& out, const MarketplaceItemDataWire& item) {
     put_item(out, item.item);
     ChatMessageCodec::write_fstring(out, item.item_name);
     put_currency(out, {{MarketplaceCodec::kMoneyTier, MarketplaceCodec::kCurrencyTierDefTypeId, item.price}});
-    out.write_double(item.issued);
-    out.write_double(item.expires);
+    out.write_double(aoc::world::GameClock::to_client(item.issued));
+    out.write_double(aoc::world::GameClock::to_client(item.expires));
     out.write_bits(status, MarketplaceCodec::kStatusBits);
 }
 
@@ -190,8 +191,8 @@ MarketplaceItemDataWire read_item_data(Reader& in) {
     item.item = in.item();
     item.item_name = in.fstring();
     item.price = in.money();
-    item.issued = in.f64();
-    item.expires = in.f64();
+    item.issued = aoc::world::GameClock::from_client(in.f64());
+    item.expires = aoc::world::GameClock::from_client(in.f64());
     const auto status = in.bits(MarketplaceCodec::kStatusBits);
     if (status >= kStatusCount) throw std::invalid_argument("not an EMarketplaceItemStatus");
     item.status = static_cast<MarketplaceItemStatus>(status);
@@ -203,7 +204,7 @@ void put_header(BunchWriter& out, const MarketplaceHeaderWire& header) {
     put_guid(out, header.player);
     ChatMessageCodec::write_fstring(out, header.name);
     ChatMessageCodec::write_fstring(out, header.description);
-    out.write_double(header.issued);
+    out.write_double(aoc::world::GameClock::to_client(header.issued));
     out.write_bit(header.city);
 }
 
@@ -213,7 +214,7 @@ MarketplaceHeaderWire read_header(Reader& in) {
     header.player = in.guid();
     header.name = in.fstring();
     header.description = in.fstring();
-    header.issued = in.f64();
+    header.issued = aoc::world::GameClock::from_client(in.f64());
     header.city = in.bits(1) != 0;
     return header;
 }

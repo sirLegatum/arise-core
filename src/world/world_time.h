@@ -147,12 +147,16 @@ inline double real_between(double from, double to, const TimeRates& rates) {
     return real;
 }
 
-/// The world clock's game time at synchronized time `sync` when nothing has moved it: 00:00 of day 1157 advanced
-/// by `sync` real seconds at `rates`. Deterministic, so a restarted server with the same rates carries on where
+/// The Unix time the world clock counts from: 2026-08-31, which the synchronized clock read 0 at until migration 233
+/// made it Unix time (world/game_clock.h). Kept so the game date and hour carry on from the ones servers before it stated.
+inline constexpr double kCountsFrom = 1'788'200'000.0;
+
+/// The world clock's game time at synchronized time `sync` (Unix seconds) when nothing has moved it: 00:00 of day
+/// 1157 advanced by the real seconds since kCountsFrom at `rates`. Deterministic, so a restarted server with the same rates carries on where
 /// the last one was; and it only ever grows. A rate of 0 is not a clock to count from: the defaults stand in.
 inline double base_at(double sync, TimeRates rates) {
     if (!std::isfinite(real_day(rates))) rates = TimeRates{};
-    return advance(kBase, std::max(0.0, sync), rates);
+    return advance(kBase, std::max(0.0, sync - kCountsFrom), rates);
 }
 
 /// "14:05".

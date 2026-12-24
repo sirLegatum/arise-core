@@ -6,6 +6,7 @@
 // Edge and refusal behaviours of FCraftItemState and its carrying RPCs (299, 842).
 #include "protocol/emit/craft_state_codec.h"
 #include "protocol/wire/ue5_primitives.h"
+#include "world/game_clock.h"
 
 #undef NDEBUG
 #include <cassert>
@@ -293,7 +294,8 @@ int main() {
         StationCraftItemState state;
         state.recipe = 0x1122334455667788ULL;
         state.sub_recipe = 0x99aabbccddeeff00ULL;
-        state.start_time = 123456.75;
+        // Unix time on the server; the wire carries it on the client's clock, 123456.75 s after its epoch.
+        state.start_time = static_cast<double>(aoc::world::GameClock::epoch()) + 123456.75;
         state.duration = 45.5f;
         state.quantity = 10;
         state.general = {{0x0102030405060708ULL, {{1, 5, false}, {2, 12, true}}}};
@@ -323,7 +325,7 @@ int main() {
 
         // start_time (64 bits, double bit-cast), duration (32 bits, float bit-cast)
         const uint64_t raw_start = ue5::read_bits(data, len, at, 64);
-        assert(std::bit_cast<double>(raw_start) == state.start_time);
+        assert(std::bit_cast<double>(raw_start) == 123456.75);
         const uint32_t raw_dur = static_cast<uint32_t>(ue5::read_bits(data, len, at, 32));
         assert(std::bit_cast<float>(raw_dur) == state.duration);
 

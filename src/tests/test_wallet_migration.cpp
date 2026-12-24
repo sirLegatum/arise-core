@@ -245,10 +245,11 @@ void check_list() {
     expected.push_back(230);  // shop supporter nameplate titles default ON (#2024)
     expected.push_back(231);  // strip non-base Money-tier currency rows (Silver/Gold)
     expected.push_back(232);  // re-epoch stored GameClock timestamps by -7200000 s (1781000000 -> 1788200000)
+    expected.push_back(233);  // stored times move from the synchronized clock to Unix seconds (world/game_clock.h)
     std::vector<int> shipped;
     // The core's own list: 155, 157, 159, 181, 188, 198 and 217 are the anti-cheat module's (modules/anticheat/tests/test_migrations.cpp pins them and the merged list).
     for (const auto& migration : core_migrations()) shipped.push_back(migration.version);
-    check(shipped == expected, "core_migrations() must match the shipped versions through 232, less the module's 155, 157, 159, 181, 188, 198 and 217");
+    check(shipped == expected, "core_migrations() must match the shipped versions through 233, less the module's 155, 157, 159, 181, 188, 198 and 217");
     // 86 restates the seven-argument item.replace_inventory that 84 made, with the enchantment column. A later migration
     // that restates the function from an older copy, or drops it and makes a new one as 84 did, would make every save
     // after it write level 0 without an error, so each one must keep the column. One that restated the six-argument
@@ -324,23 +325,46 @@ int64_t rows_counted(Session& session, const std::string& sql, const Parameters&
     return rows.integer(0, 0);
 }
 
-// What 46 (and, when `reepoched` is true, 232's -7200000 s GameClock shift) must have left;
-// `wallet_table` says 47 has not dropped character_wallet yet.
-void check_migrated(Database& database, bool wallet_table, bool reepoched = false) {
+// The two times inside jsonb that 232 did not move, as a database at 232 may hold them: a treasure pile's expiry written before
+// 232 (on 1781000000) and after it (on 1788200000), and a node relic's, written before it.
+void seed_unmoved_by_232(Database& database) {
     auto session = database.session();
-    const double base = reepoched ? 1800000.0 : 9000000.0;
-    const auto num = [](double v) {
-        char buf[64];
-        std::snprintf(buf, sizeof buf, "%.6g", v);
-        return std::string(buf);
-    };
-    const std::string b = std::to_string(static_cast<int64_t>(base));
+    session.exec("insert into character_story_quests (character_id, quest_id, instance_guid, preview_guid, state, started_at,"
+                 " completed_at, objectives) values"
+                 " ('wm-b', 11, 'g11', 'p11', 2, 8999000, 9000000,"
+                 "  '{\"objectives\": [], \"treasure\": {\"pile\": {\"expires_at\": 16200300.5}}}'),"
+                 " ('wm-b', 12, 'g12', 'p12', 2, 8999000, 9000000,"
+                 "  '{\"objectives\": [], \"treasure\": {\"pile\": {\"expires_at\": 9000300.5}}}'),"
+                 " ('wm-b', 13, 'g13', 'p13', 1, 8999000, null, '{\"objectives\": [], \"treasure\": {\"pile\": null}}')");
+    session.exec("insert into node.relic_nodes (node_guid, relics) values"
+                 " (7, '[{\"relic_expiration_in_sync_time\": 16200000.5}, {\"relic_expiration_in_sync_time\": 0}]')");
+}
+
+void check_moved_by_233(Database& database) {
+    auto session = database.session();
+    check(rows_counted(session, "select count(*) from character_story_quests where quest_id in (11, 12) and completed_at = 1797200000"
+                         " and (objectives #>> '{treasure,pile,expires_at}')::double precision = 1797200300.5") == 2,
+          "a treasure pile's expiry must come out as the same Unix time from either side of 232");
+    check(rows_counted(session, "select count(*) from character_story_quests where quest_id = 13 and completed_at is null"
+                         " and jsonb_typeof(objectives #> '{treasure,pile}') = 'null'") == 1,
+          "a treasure hunt without a pile stays as it is");
+    check(rows_counted(session, "select count(*) from node.relic_nodes where node_guid = 7"
+                         " and (relics->0->>'relic_expiration_in_sync_time')::double precision = 1797200000.5"
+                         " and (relics->1->>'relic_expiration_in_sync_time')::double precision = 0") == 1,
+          "a node relic's expiry must move to Unix seconds, and a 0 stay");
+}
+
+// What 46 must have left, with the synchronized clock's 0 at Unix time `epoch`: 1781000000 after 46, 1788200000 after 232 moved
+// it, 0 after 233 made every stored time Unix again. `wallet_table` says 47 has not dropped character_wallet yet.
+void check_migrated(Database& database, bool wallet_table, int64_t epoch) {
+    auto session = database.session();
+    const int64_t base = 1790000000 - epoch;
+    const std::string b = std::to_string(base);
     const std::string b_half = b + ".5";
     const std::string b_quarter = b + ".25";
-    const std::string b100_half = std::to_string(static_cast<int64_t>(base) + 100) + ".5";
-    const std::string b200 = std::to_string(static_cast<int64_t>(base) + 200);
-    const std::string b300 = std::to_string(static_cast<int64_t>(base) + 300);
-    (void)num;
+    const std::string b100_half = std::to_string(base + 100) + ".5";
+    const std::string b200 = std::to_string(base + 200);
+    const std::string b300 = std::to_string(base + 300);
 
     // The wallet: a's two non-zero rows copied, the 0 and the def past a
     // bigint's range not; b's develop row kept over the wallet's.
@@ -464,11 +488,11 @@ int main() {
 
         // The merged build's start: 46 runs, once.
         check(apply_schema(database, migrations_up_to(46)) == 46, "the list up to 46 must take the database to 46");
-        check_migrated(database, true);
+        check_migrated(database, true, 1781000000);
 
         // Safe to run again: the same rows, nothing moved twice.
         database.session().exec_script(migration_text(46));
-        check_migrated(database, true);
+        check_migrated(database, true, 1781000000);
         check(apply_schema(database, migrations_up_to(46)) == 46, "an up-to-date database stays at 46");
         // This row predates 86 and has no enchantment column yet.
         database.session().exec("insert into item.inventories (character_id) values ('wm-a')");
@@ -484,7 +508,13 @@ int main() {
             pre_wallets.adjust("wm-a", aoc::protocol::emit::WalletCodec::kGold, 2000, aoc::test::kSeedMoney);
             pre_wallets.adjust("wm-a", aoc::protocol::emit::WalletCodec::kSilver, 50, aoc::test::kSeedMoney);
         }
-        check(apply_schema(database) == 232, "the full list must take the database to 232");
+        check(apply_schema(database, migrations_up_to(232)) == 232, "the list up to 232 must take the database to 232");
+        check_migrated(database, false, 1788200000);
+        seed_unmoved_by_232(database);
+        check(apply_schema(database) == 233, "the full list must take the database to 233");
+        check_moved_by_233(database);
+        database.session().exec_script(migration_text(233));  // safe to run again
+        check_moved_by_233(database);
         {
             WalletStore post_wallets(database);
             const auto after_231 = post_wallets.load("wm-a");
@@ -494,7 +524,7 @@ int main() {
         }
         check(database.session().exec("select enchantment from item.inventory_items where instance_id = 'wm-old-item'").integer(0, 0) == 0,
               "migration 86 gives an existing inventory row level zero");
-        check_migrated(database, false, true);
+        check_migrated(database, false, 0);
         {
             auto session = database.session();
             check(rows_counted(session, "select count(*) from pg_tables where tablename = 'character_wallet'") == 0,

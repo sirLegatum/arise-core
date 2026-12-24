@@ -17,7 +17,7 @@ int main() {
     if (!url || !*url) { std::cout << "SKIP: restricted name tests need AOC_DATABASE_URL\n"; return 0; }
     aoc::test::OwnDatabase own(url, "aoc_test_restricted_names");
     aoc::storage::pg::Database database(own.url());
-    assert(aoc::storage::pg::apply_schema(database) == 232);
+    assert(aoc::storage::pg::apply_schema(database) == 233);
     auto session = database.session();
     const auto fold = [&](const std::string& name) { return session.exec("select player.fold_name($1)", {name}).text(0, 0); };
     assert(fold("St3v3n") == "steven" && fold("G.M.") == "gm" && fold("\xC3\x84" "dm" "\xC3\xAF" "n") == "admin" && fold("4dm1n") == "admin");

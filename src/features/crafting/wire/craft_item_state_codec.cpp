@@ -2,6 +2,7 @@
 
 #include "protocol/emit/guid_hex.h"
 #include "protocol/emit/rpc_parameters.h"
+#include "world/game_clock.h"
 #include "protocol/wire/ue5_primitives.h"
 
 #include <bit>
@@ -190,7 +191,11 @@ BunchWriter CraftItemStateCodec::update_ui(const FIntrepidNetworkGUID& station, 
     write_intrepid_guid(out, station);
     RpcParameterWriter writer(out);
     if (states.empty()) writer.skipped();
-    else writer.array(states, [](BunchWriter& w, const CraftItemState& state) { write_state(w, state); });
+    // write_state also encodes the stored job (ProcessingJobStore) in Unix seconds; the client reads its own clock.
+    else writer.array(states, [](BunchWriter& w, CraftItemState state) {
+        state.start_time = aoc::world::GameClock::to_client(state.start_time);
+        write_state(w, state);
+    });
     return out;
 }
 
@@ -204,7 +209,10 @@ std::vector<CraftItemState> CraftItemStateCodec::read_update_ui(const uint8_t* d
     std::vector<CraftItemState> states;
     if (in.bit()) {
         const auto count = static_cast<uint32_t>(in.bits(16));
-        for (uint32_t i = 0; i < count; ++i) states.push_back(read_state(data, end, pos));
+        for (uint32_t i = 0; i < count; ++i) {
+            states.push_back(read_state(data, end, pos));
+            states.back().start_time = aoc::world::GameClock::from_client(states.back().start_time);
+        }
     }
     if (pos != end) throw std::invalid_argument("Trailing bits after ClientUpdateCraftingStationUI parameters");
     return states;
@@ -214,7 +222,10 @@ ProcessingRequest CraftItemStateCodec::read_processing_request(const uint8_t* da
     In in{data, end, pos};
     ProcessingRequest request;
     if (in.bit()) request.station = read_station(in);
-    if (in.bit()) request.state = read_state(data, end, pos);
+    if (in.bit()) {
+        request.state = read_state(data, end, pos);
+        request.state.start_time = aoc::world::GameClock::from_client(request.state.start_time);
+    }
     if (in.bit()) request.request_type = static_cast<uint8_t>(in.bits(3));  // EProcessingJobState_MAX = 7
     request.warehouse = in.bit();  // a bool parameter has no present bit (rpc_parameters.h)
     if (pos != end) throw std::invalid_argument("Trailing bits after ServerSendProcessingStationRequest parameters");
@@ -226,7 +237,9 @@ BunchWriter CraftItemStateCodec::processing_request(const ProcessingRequest& req
     out.write_bit(1);
     write_intrepid_guid(out, request.station);
     out.write_bit(1);
-    write_state(out, request.state);
+    auto state = request.state;
+    state.start_time = aoc::world::GameClock::to_client(state.start_time);
+    write_state(out, state);
     out.write_bit(1);
     out.write_bits(request.request_type, 3);
     out.write_bit(request.warehouse);

@@ -1,6 +1,7 @@
 // Holds the bodies moved out of cooldown_codec.h.
 // The header's own file comment explains the thing.
 #include "protocol/emit/cooldown_codec.h"
+#include "world/game_clock.h"
 
 #include <stdexcept>
 
@@ -45,8 +46,8 @@ BunchWriter CooldownCodec::item_of(uint32_t item_id, const AbilityCooldown& entr
     item.write_uint64(entry.ability_id);
     item.write_bit(entry.triggered);
     item.write_float(entry.seconds);
-    item.write_double(entry.started);
-    item.write_double(entry.ends);
+    item.write_double(aoc::world::GameClock::to_client(entry.started));
+    item.write_double(aoc::world::GameClock::to_client(entry.ends));
     item.write_int32(entry.charges);
     return item;
 }

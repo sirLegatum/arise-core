@@ -1,6 +1,7 @@
 // Holds the bodies moved out of foliage_gathering_codec.h.
 // The header's own file comment explains the thing.
 #include "protocol/emit/gathering/foliage_gathering_codec.h"
+#include "world/game_clock.h"
 
 #include <bit>
 #include <stdexcept>
@@ -48,7 +49,7 @@ BunchWriter FoliageGatheringCodec::component(const FoliageDataFields& fields, ui
     body.write_sip(kDuration);
     body.write_uint32(std::bit_cast<uint32_t>(fields.duration));
     body.write_sip(kServerStartTime);
-    body.write_uint64(std::bit_cast<uint64_t>(fields.server_start_time));
+    body.write_uint64(std::bit_cast<uint64_t>(aoc::world::GameClock::to_client(fields.server_start_time)));
     body.write_sip(kOriginalInstanceIndex);
     body.write_int32(fields.original_instance_index);
     body.write_sip(kFoliageName);

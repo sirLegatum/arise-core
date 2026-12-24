@@ -8,9 +8,8 @@
 // count survive a relog and a restart.
 //
 // The GUIDs are FGuids as 32 hex digits; accepted_at and completed_at are
-// the synchronized clock's seconds (world/game_clock.h), to the last bit a
-// double holds. A row still holding a Unix time (written before migration
-// 46) is moved onto that clock as it is read (commission_times_from_unix).
+// Unix seconds (world/game_clock.h; migration 233), to the last bit a
+// double holds.
 // A commission with a second objective (CommissionInstance::next) keeps it in the five next_ columns, all
 // null for one with a single objective; a row with only some of them set is refused as it is read.
 // steps (migration 107) is a multi-step go-to's reached points, one bit each (CommissionInstance::steps_done).
@@ -60,7 +59,6 @@ public:
             c.status = static_cast<aoc::world::CommissionStatus>(state);
             c.accepted_at = rows.real(row, 10);
             c.completed_at = rows.null(row, 11) ? 0.0 : rows.real(row, 11);
-            aoc::world::commission_times_from_unix(c);
             int set = 0;
             for (int column = 12; column <= 16; ++column) set += !rows.null(row, column);
             if (set == 5) {

@@ -3,6 +3,7 @@
 
 #include "protocol/emit/actor_movement_codec.h"
 #include "protocol/emit/mount_link_codec.h"
+#include "world/game_clock.h"
 
 #include <algorithm>
 #include <cmath>
@@ -525,8 +526,8 @@ BunchWriter ShipOpenCodec::cooldown(uint32_t key, int32_t base, uint32_t item, u
     items.write_uint64(ability);
     items.write_bit(1);                             // triggered
     items.write_float(1.0f);                        // rate
-    items.write_double(start);
-    items.write_double(start + seconds);
+    items.write_double(aoc::world::GameClock::to_client(start));
+    items.write_double(aoc::world::GameClock::to_client(start + seconds));
     items.write_int32(1);                           // charges
     return delta_field(kCooldowns, kAbilityFields, key, base, {}, items, 1);
 }
@@ -541,7 +542,7 @@ BunchWriter ShipOpenCodec::effect_added(uint32_t key, int32_t base, uint32_t ite
     items.write_uint32(item);
     items.write_uint64(static_cast<uint64_t>(effect_id));
     items.write_uint64(record);
-    items.write_double(start);
+    items.write_double(aoc::world::GameClock::to_client(start));
     items.write_float(std::numeric_limits<float>::max());   // endless
     items.write_float(0.0f);                        // no tick
     items.write_int32(1);                           // one stack

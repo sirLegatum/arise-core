@@ -16,7 +16,7 @@
 // Every write that changes what a node's headers or listings show bumps node.marketplace_header_versions (migration 132) in its own
 // transaction; no row means version 1.
 //
-// Times are Unix seconds (double precision); the service states them on the synchronized clock at send (GameClock::kEpoch).
+// Times are Unix seconds (double precision); the codec states them on the client's clock at send (GameClock::to_client).
 //
 // The store names no table (migration 163): it reads and writes through node.marketplace_* and economy.marketplace_sale_insert, each in the
 // caller's session (and so its transaction); a new listing's item travels in item.replace_inventory's jsonb shape (add_json_item).

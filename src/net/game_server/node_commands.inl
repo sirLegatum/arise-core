@@ -313,7 +313,7 @@ table.add({"!nodegen", "[node…|all] [pay]",
               } else {
                   return in.reply("Which node? You stand at none and are no mayor; e.g. !nodegen Kal Torhum");
               }
-              in.reply(generation.schedule_text(synchronized_seconds() + static_cast<double>(aoc::world::GameClock::kEpoch)));
+              in.reply(generation.schedule_text(synchronized_seconds()));
               size_t shown = 0;
               for (const auto& node : nodes) {
                   if (all && generation.sources(settlement_plots(node.guid)).empty()) continue;

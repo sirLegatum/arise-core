@@ -30,7 +30,7 @@ int main() {
     if (!url || !*url) { std::cout<<"SKIP: records database tests need AOC_DATABASE_URL\n"; return 0; }
     aoc::test::OwnDatabase own(url,"aoc_test_gm_records");
     Database database(own.url());
-    assert(apply_schema(database) == 232);
+    assert(apply_schema(database) == 233);
     {
         auto s=database.session();
         for (const auto& [id,name,role] : std::vector<std::tuple<std::string,std::string,std::string>>{

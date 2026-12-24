@@ -2,6 +2,7 @@
 // The header's own file comment explains the thing.
 #include "protocol/emit/alignment_codec.h"
 #include "protocol/emit/cityhash64.h"
+#include "world/game_clock.h"
 
 namespace aoc::protocol::emit {
 
@@ -101,7 +102,7 @@ void AlignmentCodec::write_container(BunchWriter& out, const std::vector<Alignme
         for (const auto& timer : timers) {
             if (!timer.record_id) throw std::invalid_argument("An alignment timer needs a record id");
             out.write_uint32(timer.key);
-            out.write_double(timer.set_at);
+            out.write_double(aoc::world::GameClock::to_client(timer.set_at));
             out.write_uint64(timer.record_id);
             out.write_uint64(kTimerAlignmentType);
         }

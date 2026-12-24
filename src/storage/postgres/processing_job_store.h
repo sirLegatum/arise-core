@@ -7,10 +7,8 @@
 // when its end has passed, however long the player was away (retail claimed
 // one 14.3 days after its end).
 //
-// StartTime is the synchronized clock's seconds (world/game_clock.h, as
-// ClientSetTime 260 tells the client), kept to the last bit a double holds;
-// a row still holding a Unix time (written before migration 46) is moved
-// onto that clock as it is read (processing_job_times_from_unix);
+// StartTime is Unix seconds (world/game_clock.h; migration 233), kept to the
+// last bit a double holds;
 // the 943's selections, what was taken, and the rolls are JSON
 // (world/processing_jobs.h writes and reads them).
 #include "storage/postgres/connection.h"
@@ -50,7 +48,6 @@ public:
             job.recipe = rows.identifier(row, 3);
             job.quantity = static_cast<uint32_t>(rows.unsigned_integer(row, 4));
             job.start_time = rows.real(row, 5);
-            aoc::world::processing_job_times_from_unix(job);
             job.duration = static_cast<float>(rows.real(row, 6));
             const auto status = rows.unsigned_integer(row, 7);
             if (status < 1 || status > 3) throw DatabaseError("A stored processing job is Pending, InProgress or Complete");

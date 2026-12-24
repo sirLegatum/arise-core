@@ -36,6 +36,7 @@
 #include "protocol/emit/mob_loot_codec.h"
 #include "protocol/emit/package_map_exporter.h"
 #include "protocol/emit/rep_root_motion_codec.h"
+#include "world/game_clock.h"
 
 #include <array>
 #include <cmath>
@@ -238,7 +239,7 @@ struct SportWire {
         BunchWriter out;
         out.write_uint64(static_cast<uint64_t>(effect.instance_id));
         out.write_uint64(effect.record_id);
-        out.write_double(effect.start_time);
+        out.write_double(aoc::world::GameClock::to_client(effect.start_time));
         out.write_float(effect.duration);
         out.write_float(effect.tick_time);
         out.write_int32(effect.stacks);
@@ -294,8 +295,8 @@ struct SportWire {
         out.write_uint64(cooldown.ability_id);
         out.write_bit(cooldown.triggered);
         out.write_float(cooldown.seconds);
-        out.write_double(cooldown.started);
-        out.write_double(cooldown.ends);
+        out.write_double(aoc::world::GameClock::to_client(cooldown.started));
+        out.write_double(aoc::world::GameClock::to_client(cooldown.ends));
         out.write_int32(cooldown.charges);
         return out;
     }
@@ -308,7 +309,7 @@ struct SportWire {
         uint8_t variant = 3;                         // FishingGroundMapVisuals
         uint64_t map_icon = 0x5429e8f9e8850012ULL;   // MapIconVisual_FishingGrounds
         uint64_t map_icon_type = 0x34663598b474d0fcULL;
-        double chum_expiration = 0;                  // world clock seconds; in the past: not chummed
+        double chum_expiration = 0;                  // synchronized clock (Unix) seconds; in the past: not chummed
     };
     static BunchWriter tracking_item(const TrackedGround& ground) {
         BunchWriter out;
@@ -319,7 +320,7 @@ struct SportWire {
         out.write_uint8(ground.variant);
         out.write_uint64(ground.map_icon);
         out.write_uint64(ground.map_icon_type);
-        out.write_double(ground.chum_expiration);
+        out.write_double(aoc::world::GameClock::to_client(ground.chum_expiration));
         return out;
     }
 

@@ -112,7 +112,7 @@ struct ProcessingJob {
     std::string station;         // "<place>:<spawn hex>" (processing_station_key)
     uint64_t recipe = 0;
     uint32_t quantity = 1;
-    double start_time = 0;       // synchronized seconds (world/game_clock.h), ClientSetTime's clock
+    double start_time = 0;       // synchronized seconds (world/game_clock.h): Unix time
     float duration = 0;          // seconds, all units
     ProcessingJobStatus status = ProcessingJobStatus::Pending;
     // The 943's selections, echoed in every state of the job.
@@ -154,17 +154,6 @@ inline bool processing_job_row_replayed(const ProcessingJob& job, bool removed) 
 /// to Warehouse and a material refund call it inside their transaction (test_atomic_call_sites holds the three call sites).
 inline void require_station_job_row(const ProcessingJob& job, bool removed) {
     if (processing_job_row_replayed(job, removed)) throw std::logic_error("the processing job's row is not there");
-}
-
-/// A stored job's StartTime on the synchronized clock: a row written before
-/// migration 46 holds Unix seconds, which the client's float cast of
-/// StartTime + Duration cannot hold to the second (1.79e9 steps by 128 s),
-/// and GameClock::from_unix moves it as the row is read
-/// (storage/postgres/processing_job_store.h). A StartTime already on that
-/// clock stays; the rolls' CreatedTime is FDateTime ticks off the wall clock
-/// and does not move.
-inline void processing_job_times_from_unix(ProcessingJob& job) {
-    job.start_time = GameClock::from_unix(job.start_time);
 }
 
 /// A processing station's key for its jobs: its place and spawn record,

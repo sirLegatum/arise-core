@@ -12,6 +12,7 @@
 #include "tests/source_pins.h"
 #include "world/boats/ship_radar.h"
 #include "world/fishing/sport_wire.h"
+#include "world/game_clock.h"
 
 #undef NDEBUG
 #include <cassert>
@@ -499,6 +500,8 @@ void source_pin_checks(const std::filesystem::path& root) {
 
 int main(int argc, char** argv) {
     const std::filesystem::path root = argc > 1 ? argv[1] : AOC_REPO_ROOT;
+    // The times below are retail's, on the client's clock: an epoch of 0 sends them as they are, bit for bit.
+    aoc::world::GameClock::pin_epoch_for_tests(0);
     retail_wire_proofs();
     range_and_cap_rules();
     deadband_and_lifecycle_rules();
