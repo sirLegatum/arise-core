@@ -172,10 +172,11 @@ uint64_t NodeRelicStore::save_checked(const aoc::world::NodeRelicSnapshot& candi
 uint64_t NodeRelicStore::transfer_from_caravan(const aoc::world::NodeRelicSnapshot& candidate,
         const std::string& owner, const std::string& vehicle, size_t slot,
         const aoc::items::ItemInstance& expected, aoc::net::CrateStore& committed_after,
-        const std::function<void(Session&)>& also) {
+        const std::function<void(Session&)>& also,
+        const aoc::net::CaravanPartStatLookup& part_stat) {
     auto session = database_.session();
     Transaction transaction(session);
-    auto after = StabledVehicleStore::take_active_crate(session, owner, vehicle, slot, expected);
+    auto after = StabledVehicleStore::take_active_crate(session, owner, vehicle, slot, expected, part_stat);
     const auto revision = write(session, candidate);
     if (also) also(session);
     transaction.commit();

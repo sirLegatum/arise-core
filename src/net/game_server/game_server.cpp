@@ -152,6 +152,10 @@ std::unique_ptr<GameServerControl> make_game_server(GameServerConfig config) {
 
 GameServer::GameServer(Config config)
     : config_(std::move(config)) {
+    // Wire item-stat lookup into vehicle persistence before any startup restore_caravans() or login restore() reads DB rows.
+    stored_.set_caravan_part_stat_lookup([this](uint64_t item_id, uint32_t quality, uint64_t stat_id) {
+        return caravan_part_stat(item_id, quality, stat_id);
+    });
     // Load replay data.  Two mutually-exclusive sources:
     //  1. --use-embedded-bootstrap: compiled-in 400-packet bootstrap.
     //     The server has no external file dependency.
@@ -5244,13 +5248,16 @@ aoc::net::CaravanRelicDelivery GameServer::deliver_caravan_relics(
         return out;
     }
     relic_refusal_told_.erase(vehicle.guid);
-    aoc::storage::pg::StabledVehicleStore cargo_store(config_.require_database());
+    const aoc::net::CaravanPartStatLookup part_stat = [this](uint64_t item_id, uint32_t quality, uint64_t stat_id) {
+        return caravan_part_stat(item_id, quality, stat_id);
+    };
+    aoc::storage::pg::StabledVehicleStore cargo_store(config_.require_database(), part_stat);
     aoc::net::NodeRelicDelivery delivery(
         *node_relics_,
         [&](const aoc::world::NodeRelicSnapshot& candidate, const aoc::net::NodeRelicDelivery::Request& request,
             aoc::net::CrateStore& after) {
             return node_relic_store_.transfer_from_caravan(
-                candidate, request.owner, request.vehicle, request.slot, request.expected, after);
+                candidate, request.owner, request.vehicle, request.slot, request.expected, after, {}, part_stat);
         },
         [&](const std::string& owner_id, const std::string& vehicle_id) {
             return cargo_store.load_crates(owner_id, vehicle_id);

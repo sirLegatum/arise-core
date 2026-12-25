@@ -2,7 +2,7 @@
 // A whole Reliquary snapshot is guarded by one revision. write() joins an
 // inventory save's transaction; save() is for changes without carried goods.
 #include "features/nodes/data/node_relic_state.h"
-#include "features/caravans/data/crate_store.h"
+#include "features/caravans/data/stabled_vehicle.h"
 #include "storage/postgres/connection.h"
 #include <functional>
 
@@ -28,7 +28,8 @@ public:
     uint64_t transfer_from_caravan(const aoc::world::NodeRelicSnapshot& candidate,
         const std::string& owner, const std::string& vehicle, size_t slot,
         const aoc::items::ItemInstance& expected, aoc::net::CrateStore& committed_after,
-        const std::function<void(Session&)>& also = {});
+        const std::function<void(Session&)>& also = {},
+        const aoc::net::CaravanPartStatLookup& part_stat = {});
     // Caller owns the transaction. AR002: candidate.revision is stale.
     // The returned revision is adopted only after the caller commits.
     static uint64_t write(Session& session, const aoc::world::NodeRelicSnapshot& candidate);

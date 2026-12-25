@@ -136,7 +136,8 @@ StabledVehicle read_vehicle(const Result& rows, int row) {
 
 // The parts of the vehicles `scope` names ({character, guid or NULL}; empty: every vehicle in the world), put into `out` by guid. The columns after the key prefix (vehicle_guid, slot,
 // is_base) are an item's: the one reader of them, as WarehouseStore reads its own.
-void read_parts(Session& session, const Parameters& scope, std::vector<StabledVehicle>& out, const std::map<std::string, size_t>& at) {
+void read_parts(Session& session, const Parameters& scope, std::vector<StabledVehicle>& out, const std::map<std::string, size_t>& at,
+                const aoc::net::CaravanPartStatLookup& part_stat) {
     const auto parts = scope.empty() ? session.exec("select * from item.stabled_vehicle_parts_in_world()")
                                      : session.exec("select * from item.stabled_vehicle_parts_of($1, $2::text)", scope);
     for (int row = 0; row < parts.rows(); ++row) {
@@ -149,7 +150,7 @@ void read_parts(Session& session, const Parameters& scope, std::vector<StabledVe
         out[owner->second].parts.push_back(std::move(part));
     }
     for (auto& vehicle : out) {
-        const auto [width, height] = aoc::net::caravan_crate_dimensions(vehicle.template_id, vehicle.parts);
+        const auto [width, height] = aoc::net::caravan_crate_dimensions(vehicle.template_id, vehicle.parts, part_stat);
         if (width != 0 && height != 0) vehicle.crates = CrateStore::of_size(width, height);
     }
 }
@@ -178,7 +179,7 @@ void read_crates(Session& session, const Parameters& scope, std::vector<StabledV
 void check_crates(const std::string& character_id, const std::string& vehicle_guid, const CrateStore& next) {
     if (character_id.empty()) throw std::invalid_argument("A vehicle's crate store needs its character");
     if (!is_guid_text(vehicle_guid)) throw std::invalid_argument("A vehicle's crate store needs the vehicle's guid, 32 hex digits");
-    if (next.slots.size() > 32767) throw std::invalid_argument("A vehicle's crate store has a slot a smallint cannot number");
+    if (next.slots.size() > aoc::net::kMaxCaravanCrateSlots) throw std::invalid_argument("A vehicle's crate store has a slot a smallint cannot number");
     for (const auto& crate : next.slots) {
         if (!crate) continue;
         if (crate->id.empty()) throw std::invalid_argument("A crate in a vehicle's store needs its instance id");
@@ -199,7 +200,7 @@ std::vector<StabledVehicle> StabledVehicleStore::load(const std::string& charact
         out.push_back(std::move(vehicle));
     }
     if (out.empty()) return out;
-    read_parts(session, {character_id, std::nullopt}, out, at);
+    read_parts(session, {character_id, std::nullopt}, out, at, part_stat_);
     read_crates(session, {character_id, std::nullopt}, out, at);
     return out;
 }
@@ -214,7 +215,7 @@ std::optional<StabledVehicle> StabledVehicleStore::load_vehicle(const std::strin
     one.push_back(read_vehicle(found, 0));
     std::map<std::string, size_t> at;
     at.emplace(vehicle_guid, 0);
-    read_parts(session, {character_id, vehicle_guid}, one, at);
+    read_parts(session, {character_id, vehicle_guid}, one, at, part_stat_);
     read_crates(session, {character_id, vehicle_guid}, one, at);
     return std::move(one.front());
 }
@@ -229,7 +230,7 @@ std::optional<CrateStore> StabledVehicleStore::load_crates(const std::string& ch
     one.push_back(read_vehicle(found, 0));
     std::map<std::string, size_t> at;
     at.emplace(vehicle_guid, 0);
-    read_parts(session, {character_id, vehicle_guid}, one, at);
+    read_parts(session, {character_id, vehicle_guid}, one, at, part_stat_);
     read_crates(session, {character_id, vehicle_guid}, one, at);
     return one.front().crates;
 }
@@ -253,7 +254,7 @@ std::vector<StabledVehicleStore::World> StabledVehicleStore::load_world() {
         held.push_back(std::move(vehicle));
     }
     if (held.empty()) return out;
-    read_parts(session, {}, held, at);
+    read_parts(session, {}, held, at, part_stat_);
     read_crates(session, {}, held, at);   // the wagon that stands again after a restart holds what was in its store
     for (size_t i = 0; i < out.size(); ++i) out[i].vehicle = std::move(held[i]);
     return out;
@@ -268,7 +269,8 @@ void StabledVehicleStore::write_crates(Session& session, const std::string& char
 }
 
 CrateStore StabledVehicleStore::take_active_crate(Session& session, const std::string& character_id,
-        const std::string& vehicle_guid, size_t slot, const ItemInstance& expected) {
+        const std::string& vehicle_guid, size_t slot, const ItemInstance& expected,
+        const aoc::net::CaravanPartStatLookup& part_stat) {
     check_crates(character_id, vehicle_guid, {});
     if (expected.id.empty() || expected.quantity != 1)
         throw VehicleWriteRefused("A relic delivery takes one exact crate");
@@ -280,7 +282,7 @@ CrateStore StabledVehicleStore::take_active_crate(Session& session, const std::s
     if (found.empty()) throw VehicleWriteRefused("The relic vehicle is not this owner's Active Caravan");
     std::vector<StabledVehicle> one{read_vehicle(found, 0)};
     const std::map<std::string, size_t> at{{vehicle_guid, 0}};
-    read_parts(session, {character_id, vehicle_guid}, one, at);
+    read_parts(session, {character_id, vehicle_guid}, one, at, part_stat);
     read_crates(session, {character_id, vehicle_guid}, one, at);
     auto after = std::move(one.front().crates);
     if (slot >= after.slots.size() || !after.slots[slot] || *after.slots[slot] != expected)

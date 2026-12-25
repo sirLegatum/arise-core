@@ -167,7 +167,10 @@ CaravanService::Spawned CaravanService::spawn(const std::string& owner_key, doub
     record.state = StabledVehicle::kActive;
     record.created_ticks = parts->front().item.creation->creation_time;   // the second the six parts were made: the same in every one (VehicleMint)
     record.parts = *parts;
-    record.crates = empty_crate_store(record.template_id);                // born with its store, empty, as a purchase's vehicle is (VehicleMint::basic_caravan)
+    const auto [initial_width, initial_height] = caravan_crate_dimensions(
+        record.template_id, record.parts,
+        [this](uint64_t item_id, uint32_t quality, uint64_t stat_id) { return sink_.part_stat(item_id, quality, stat_id); });
+    record.crates = initial_width && initial_height ? CrateStore::of_size(initial_width, initial_height) : empty_crate_store(record.template_id);
     // A GM's wagon is a row like any other (slice 5): `raise` stores it -- once its open is known to be sayable -- and it stands only if that worked.
     return raise(block_key, block, record, owner->guid, owner->name, owner_key, x_cm, y_cm, z_cm, yaw_deg, VehicleMode::Ground, Row::New);
 }
@@ -2682,8 +2685,6 @@ CaravanService::WagonSheet CaravanService::build_sheet(const StabledVehicle& rec
     };
     constexpr uint64_t kMaxHealthStat = 0x631f5d125679ULL;
     constexpr uint64_t kMaxManaStat = 0x634d486d5679ULL;
-    constexpr uint64_t kCapacityWidthStat = 0x5429e4d4e6080001ULL;
-    constexpr uint64_t kCapacityHeightStat = 0x5429e4d4e5e90000ULL;
     constexpr uint64_t kUtilitySlotsStat = 0x5429e4d4da3f0004ULL;
     constexpr uint64_t kMoveSpeedBaseRatingStat = 0x5429e6f2d8ff1201ULL;
     constexpr uint64_t kMoveSpeedRoadRatingStat = 0x5429e6f303335172ULL;
@@ -2699,8 +2700,8 @@ CaravanService::WagonSheet CaravanService::build_sheet(const StabledVehicle& rec
         stats.max_mana = static_cast<float>((std::max)(BasicCaravan::kBoostManaCost, 1.0 + *v));
         stats.mana = stats.max_mana;
     }
-    if (const auto v = sum_stat(kCapacityWidthStat)) out.capacity_width = static_cast<float>(1.0 + *v);
-    if (const auto v = sum_stat(kCapacityHeightStat)) out.capacity_height = static_cast<float>(1.0 + *v);
+    if (const auto v = sum_stat(kCaravanCapacityWidthStat)) out.capacity_width = static_cast<float>(1.0 + *v);
+    if (const auto v = sum_stat(kCaravanCapacityHeightStat)) out.capacity_height = static_cast<float>(1.0 + *v);
     if (const auto v = sum_stat(kUtilitySlotsStat)) out.utility_slots = static_cast<float>(1.0 + *v);
     // Retail hyperbolic rating curves (design/stat-equations.json, all five Coeff_Caravan_* = 100):
     // scale * rating / (rating + 100.0). At rating 100 (Caravan_Basic) this equals scale * 0.5.

@@ -3679,6 +3679,7 @@ set(AOC_TEST_TARGETS
     test_component_class_export
     test_caravan_wire_shared
     test_caravan_util
+    test_caravan_crate_capacity
     test_name_match
     test_member_status_gate
     test_ability_refusal_gate
@@ -4771,6 +4772,14 @@ add_executable(test_caravan_util src/tests/test_caravan_util.cpp)
 target_include_directories(test_caravan_util PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_definitions(test_caravan_util PRIVATE AOC_REPO_ROOT="${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(test_caravan_util PRIVATE aoc_caravans aoc_mount_link nlohmann_json::nlohmann_json aoc_emit_codecs aoc_items)
+
+# Data-driven caravan crate storage capacity (caravan_crate_dimensions, ItemDefinitionCatalog / items-tuning overrides,
+# CaravanMaster purchase & install resizing, and server wiring pins). Zero-data standalone test; registered through
+# AOC_TEST_TARGETS above and labeled `standalone` via _aoc_standalone_candidates below.
+add_executable(test_caravan_crate_capacity src/tests/test_caravan_crate_capacity.cpp)
+target_include_directories(test_caravan_crate_capacity PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_compile_definitions(test_caravan_crate_capacity PRIVATE AOC_REPO_ROOT="${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(test_caravan_crate_capacity PRIVATE aoc_caravans aoc_stabled_vehicles aoc_mount_link aoc_config nlohmann_json::nlohmann_json aoc_emit_codecs aoc_items)
 
 # Behavioral edge cases for the shared crate-back transfer and placement validation.
 # Registered through AOC_TEST_TARGETS above.
@@ -8109,6 +8118,7 @@ set(_aoc_standalone_candidates
     test_money_tag
     test_relevancy_tiers
     test_tick_profile
+    test_caravan_crate_capacity
     link_check_aoc_module_migrations
     link_check_aoc_postgres_connection
     link_check_aoc_client_mod

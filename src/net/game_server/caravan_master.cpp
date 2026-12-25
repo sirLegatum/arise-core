@@ -407,9 +407,14 @@ aoc::net::ICaravanMasterSink::Reset GameServer::caravan_master_reset_vehicles(co
 // ---- component installation (695 -> 217) ---------------------------------------------------------------------------------------------------------
 
 std::optional<double> GameServer::caravan_part_stat(uint64_t item_id, uint32_t quality, uint64_t stat_id) {
-    const uint32_t effective_quality = quality > 0 ? quality : 1u;
-    if (const auto value = design_catalogs().definitions.stat_value(item_id, stat_id, effective_quality))
-        return static_cast<double>(*value);
+    try {
+        const auto& definitions = design_catalogs().definitions;
+        if (!definitions.all().contains(item_id)) return std::nullopt;
+        const uint32_t effective_quality = quality > 0 ? quality : 1u;
+        if (const auto value = definitions.stat_value(item_id, stat_id, effective_quality))
+            return static_cast<double>(*value);
+    } catch (const std::exception&) {
+    }
     return std::nullopt;
 }
 

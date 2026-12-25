@@ -21,7 +21,9 @@
 #include "items/inventory.h"
 #include "items/item_rarity.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -162,61 +164,98 @@ inline std::vector<const StabledPart*> effective_caravan_parts(const std::vector
     return out;
 }
 
-/// Crate store dimensions (width, height) from a caravan's effective Chassis (42) and Carriage (43) parts
-/// (design/item-definitions.json Caravan_CapacityWidth 0x5429e4d4e6080001 and Caravan_CapacityHeight 0x5429e4d4e5e90000).
+/// Stat record IDs controlling caravan crate store dimensions (design/item-definitions.json):
+/// the effective Chassis (slot 42) provides `Caravan_CapacityWidth` and the effective Carriage (slot 43)
+/// provides `Caravan_CapacityHeight`.
+inline constexpr uint64_t kCaravanCapacityWidthStat = 0x5429e4d4e6080001ULL;
+inline constexpr uint64_t kCaravanCapacityHeightStat = 0x5429e4d4e5e90000ULL;
+
+/// Maximum total crate slots a vehicle store can hold (matches `StabledVehicleStore::check_crates`
+/// and the `smallint` slot column limit of `item.stabled_vehicle_crates`).
+inline constexpr size_t kMaxCaravanCrateSlots = 32767;
+
+/// Optional item-stat lookup `(item_id, quality, stat_id) -> stat value` backed by `ItemDefinitionCatalog::stat_value`.
+using CaravanPartStatLookup = std::function<std::optional<double>(uint64_t item_id, uint32_t quality, uint64_t stat_id)>;
+
+/// Crate store dimensions (width, height) from a caravan's effective Chassis (42) and Carriage (43) parts.
+/// Queries `part_stat` (`Caravan_CapacityWidth` / `Caravan_CapacityHeight`) by item type and quality first so
+/// any item definition, rarity tier, or `items-tuning.json` stat override takes effect automatically; falls back
+/// to the built-in table only when `part_stat` is unset or returns no valid positive value.
 /// Kept inline here so StabledVehicleStore (aoc_character_persistence) and CaravanMaster (aoc_caravans) size grids identically.
-inline std::pair<uint16_t, uint16_t> caravan_crate_dimensions(uint64_t template_id, const std::vector<StabledPart>& parts) {
-    if (template_id != BasicCaravan::kRecord) return {0, 0};
+inline std::pair<uint16_t, uint16_t> caravan_crate_dimensions(uint64_t template_id, const std::vector<StabledPart>& parts,
+                                                              const CaravanPartStatLookup& part_stat = {}) {
+    if (template_id != BasicCaravan::kRecord) return {uint16_t{0}, uint16_t{0}};
+    const auto stat_dimension = [&](uint64_t item_id, uint32_t quality, uint64_t stat_id) -> std::optional<uint16_t> {
+        if (!part_stat) return std::nullopt;
+        const auto value = part_stat(item_id, quality, stat_id);
+        if (!value || !std::isfinite(*value) || *value <= 0.0) return std::nullopt;
+        const double rounded = std::floor(*value + 0.5);
+        if (rounded < 1.0) return uint16_t{1};
+        if (rounded > static_cast<double>(kMaxCaravanCrateSlots)) return static_cast<uint16_t>(kMaxCaravanCrateSlots);
+        return static_cast<uint16_t>(rounded);
+    };
+
     uint16_t width = BasicCaravan::kCrateStoreWidth;
     uint16_t height = BasicCaravan::kCrateStoreHeight;
     for (const auto* part : effective_caravan_parts(parts)) {
         const uint64_t item_id = part->item.variant.item_id;
         const uint32_t quality = part->item.creation && part->item.creation->quality > 0 ? part->item.creation->quality : 1u;
         if (part->slot == static_cast<uint8_t>(aoc::protocol::emit::CaravanSlot::Chassis)) {
-            switch (item_id) {
-            case 0x5429e6df3566000bULL:  // Caravan_Chassis_Braidwood
-            case 0x5429e6df3583000cULL:  // Caravan_Chassis_Iron
-            case 0x5429e7e3d01500baULL:  // Caravan_Chassis_JoshuaTree
-            case 0x5429e6df35a5000dULL:  // Caravan_Chassis_Rividium
-            case 0x5429e6df35c2000eULL:  // Caravan_Chassis_Steel
-                width = 4;
-                break;
-            case 0x5429e761985100a5ULL: {  // Caravan_Chassis_DevMassive
-                static constexpr std::array<uint16_t, 6> kDevWidth = {3, 4, 6, 8, 9, 10};
-                width = kDevWidth[aoc::items::rarity_tier_of_quality(quality)];
-                break;
-            }
-            default:
-                width = BasicCaravan::kCrateStoreWidth;
-                break;
+            if (const auto resolved = stat_dimension(item_id, quality, kCaravanCapacityWidthStat)) {
+                width = *resolved;
+            } else {
+                switch (item_id) {
+                case 0x5429e6df3566000bULL:  // Caravan_Chassis_Braidwood
+                case 0x5429e6df3583000cULL:  // Caravan_Chassis_Iron
+                case 0x5429e7e3d01500baULL:  // Caravan_Chassis_JoshuaTree
+                case 0x5429e6df35a5000dULL:  // Caravan_Chassis_Rividium
+                case 0x5429e6df35c2000eULL:  // Caravan_Chassis_Steel
+                    width = 4;
+                    break;
+                case 0x5429e761985100a5ULL: {  // Caravan_Chassis_DevMassive
+                    static constexpr std::array<uint16_t, 6> kDevWidth = {3, 4, 6, 8, 9, 10};
+                    width = kDevWidth[aoc::items::rarity_tier_of_quality(quality)];
+                    break;
+                }
+                default:
+                    width = BasicCaravan::kCrateStoreWidth;
+                    break;
+                }
             }
         } else if (part->slot == static_cast<uint8_t>(aoc::protocol::emit::CaravanSlot::Carriage)) {
-            switch (item_id) {
-            case 0x5429e6df34560006ULL:  // Caravan_Carriage_Braidwood
-            case 0x5429e6df34860007ULL:  // Caravan_Carriage_Iron
-            case 0x5429e7e3cef700b3ULL:  // Caravan_Carriage_JoshuaTree
-            case 0x5429e6df34a40008ULL:  // Caravan_Carriage_Rividium
-            case 0x5429e6df34ba0009ULL:  // Caravan_Carriage_Steel
-                height = 2;
-                break;
-            case 0x5429e761984d00a4ULL: {  // Caravan_Carriage_DevMassive
-                static constexpr std::array<uint16_t, 6> kDevHeight = {1, 4, 7, 10, 13, 16};
-                height = kDevHeight[aoc::items::rarity_tier_of_quality(quality)];
-                break;
-            }
-            default:
-                height = BasicCaravan::kCrateStoreHeight;
-                break;
+            if (const auto resolved = stat_dimension(item_id, quality, kCaravanCapacityHeightStat)) {
+                height = *resolved;
+            } else {
+                switch (item_id) {
+                case 0x5429e6df34560006ULL:  // Caravan_Carriage_Braidwood
+                case 0x5429e6df34860007ULL:  // Caravan_Carriage_Iron
+                case 0x5429e7e3cef700b3ULL:  // Caravan_Carriage_JoshuaTree
+                case 0x5429e6df34a40008ULL:  // Caravan_Carriage_Rividium
+                case 0x5429e6df34ba0009ULL:  // Caravan_Carriage_Steel
+                    height = 2;
+                    break;
+                case 0x5429e761984d00a4ULL: {  // Caravan_Carriage_DevMassive
+                    static constexpr std::array<uint16_t, 6> kDevHeight = {1, 4, 7, 10, 13, 16};
+                    height = kDevHeight[aoc::items::rarity_tier_of_quality(quality)];
+                    break;
+                }
+                default:
+                    height = BasicCaravan::kCrateStoreHeight;
+                    break;
+                }
             }
         }
     }
+    if (static_cast<size_t>(width) * static_cast<size_t>(height) > kMaxCaravanCrateSlots)
+        height = (std::max)(uint16_t{1}, static_cast<uint16_t>(kMaxCaravanCrateSlots / width));
     return {width, height};
 }
 
 /// Resizes `crates` to `(width, height)` while preserving existing crates in slots `< width * height`.
-/// Returns false without changing `crates` when an occupied crate sits at or past the new capacity.
+/// Returns false without changing `crates` when capacity exceeds `kMaxCaravanCrateSlots` or an occupied crate sits at or past the new capacity.
 inline bool resize_crate_store(CrateStore& crates, uint16_t width, uint16_t height) {
     const size_t capacity = static_cast<size_t>(width) * static_cast<size_t>(height);
+    if (capacity > kMaxCaravanCrateSlots) return false;
     for (size_t slot = capacity; slot < crates.slots.size(); ++slot)
         if (crates.slots[slot]) return false;
     crates.width = width;

@@ -451,6 +451,11 @@ public:
 
     // ---- the vehicles the Caravan Master sold it ---------------------------
 
+    /// Sets the item-stat lookup used by `StabledVehicleStore` to size caravan crate grids from installed parts and quality.
+    void set_caravan_part_stat_lookup(aoc::net::CaravanPartStatLookup lookup) {
+        vehicle_store_.set_part_stat_lookup(std::move(lookup));
+    }
+
     /// The character's stabled vehicles, both types, in the order they were bought: the copy `restore()` read at login and `purchase_vehicle` adds to after a
     /// commit, which the Caravan Master's list and its limit are answered from -- no window reads the database. Empty for a character nobody has restored, and
     /// for one whose read failed: `vehicles_restored` tells those from a character that keeps none.

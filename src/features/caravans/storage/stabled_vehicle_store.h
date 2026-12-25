@@ -44,6 +44,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace aoc::storage::pg {
@@ -57,7 +58,11 @@ public:
 
 class StabledVehicleStore {
 public:
-    explicit StabledVehicleStore(Database& database) : database_(database) {}
+    explicit StabledVehicleStore(Database& database, aoc::net::CaravanPartStatLookup part_stat = {})
+        : database_(database), part_stat_(std::move(part_stat)) {}
+
+    /// Sets the item-stat lookup used when computing caravan crate store dimensions from stored parts.
+    void set_part_stat_lookup(aoc::net::CaravanPartStatLookup part_stat) { part_stat_ = std::move(part_stat); }
 
     /// The character's vehicles, of both types, in the order they were bought (the second, then the guid), each with its parts in the order they were written and, while it
     /// waits to be placed, its deploy item.
@@ -179,7 +184,8 @@ public:
     // cargo, verify the full selected instance, and remove just that row. Other
     // slots are read from authority and preserved; no stale whole-store replace.
     static aoc::net::CrateStore take_active_crate(Session& session, const std::string& character_id,
-        const std::string& vehicle_guid, size_t slot, const aoc::items::ItemInstance& expected);
+        const std::string& vehicle_guid, size_t slot, const aoc::items::ItemInstance& expected,
+        const aoc::net::CaravanPartStatLookup& part_stat = {});
 
     /// The same in a transaction of its own, with `also` run in it first (nothing when empty): the other side of a move that touches no inventory -- a warehouse's crate tab (WarehouseStore::write_container) --
     /// so that the crate leaves the one and enters the other in ONE commit.
@@ -189,6 +195,7 @@ private:
     void store_stabled(const std::string& character_id, const std::string& vehicle_guid, uint64_t node, uint32_t limit,
                       const std::function<void(Session&)>& also, bool home_only);
     Database& database_;
+    aoc::net::CaravanPartStatLookup part_stat_;
 };
 
 }  // namespace aoc::storage::pg

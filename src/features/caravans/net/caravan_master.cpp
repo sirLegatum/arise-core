@@ -272,11 +272,15 @@ bool CaravanMaster::purchase(const std::string& client_key, const StabledVehicle
     }
 
     // The vehicle: its own guid and its six base parts, by the function that makes a GM's wagon's, at this second.
-    const auto vehicle = VehicleMint::basic_caravan([this] { return sink_.random_instance_id(); }, sink_.now_ticks(), node);
+    auto vehicle = VehicleMint::basic_caravan([this] { return sink_.random_instance_id(); }, sink_.now_ticks(), node);
     if (!vehicle) {
         refuse(client_key, who, what, kGeneralError, "The caravan could not be made.", "the server could not mint a guid for it or one of its parts");
         return true;
     }
+    const auto [initial_width, initial_height] = caravan_crate_dimensions(
+        vehicle->template_id, vehicle->parts,
+        [this](uint64_t part_item_id, uint32_t quality, uint64_t stat_id) { return sink_.part_stat(part_item_id, quality, stat_id); });
+    if (initial_width != 0 && initial_height != 0) vehicle->crates = CrateStore::of_size(initial_width, initial_height);
 
     // One transaction: the vehicle's row, its parts and the 1000 copper. Memory takes the stored balance and the vehicle inside the sink, after the commit.
     switch (sink_.purchase(client_key, *vehicle, kBasicCaravanPrice)) {
@@ -537,7 +541,9 @@ bool CaravanMaster::install(const std::string& client_key, const StabledVehicleC
         }
     }
 
-    const auto [new_width, new_height] = caravan_crate_dimensions(vehicle->template_id, staged_parts);
+    const auto [new_width, new_height] = caravan_crate_dimensions(
+        vehicle->template_id, staged_parts,
+        [this](uint64_t part_item_id, uint32_t quality, uint64_t stat_id) { return sink_.part_stat(part_item_id, quality, stat_id); });
     if (new_width == 0 || new_height == 0) {
         refuse(client_key, who, what, kGeneralError, "The component could not be installed.", "unknown caravan template dimensions");
         return true;
